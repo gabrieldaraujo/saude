@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://unpkg.com https://tile.openstreetmap.org https://raw.githubusercontent.com https://cdn.jsdelivr.net; font-src 'self' data: blob: https://unpkg.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://unpkg.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#f5f1ea">
+<title>Saúde</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="estilo.css">
+<script src="modo.js"></script>
+</head>
+<body>
+<main>
+  <header id="ola"><i id="olaLetra" aria-hidden="true" hidden></i><div><b id="olaTexto"></b><span id="olaDia" class="suave"></span></div><button id="modo" type="button"></button></header>
+  <div id="recado" role="status" hidden></div>
+  <nav id="abas"><button id="abaMusc">Iniciar musculação</button><button id="abaLista">Histórico de exercícios</button><button id="abaExames">Exames médicos</button><button id="abaDietas">Dietas</button><button id="abaDiario" aria-current="page">Dia a dia</button></nav>
+  <div id="sinc"><span id="sincQuando" class="suave"></span><button id="sincBotao" type="button">🔄 Atualizar treinos</button></div>
+  <section id="musc" hidden><div id="programas">Carregando…</div></section>
+  <section id="treino" hidden></section>
+  <section id="editor" hidden></section>
+  <section id="biblioteca" hidden></section>
+  <section id="exames" hidden></section>
+  <section id="exame" hidden></section>
+  <section id="exameNovo" hidden></section>
+  <section id="dietas" hidden></section>
+  <section id="dieta" hidden></section>
+  <section id="dietaNova" hidden></section>
+  <section id="diario"></section>
+  <section id="diarioNovo" hidden></section>
+  <section id="medidas" hidden></section>
+  <datalist id="nomesEx"></datalist><datalist id="gruposEx"></datalist>
+  <dialog id="dialogo" aria-labelledby="dialogoTitulo"></dialog>
+  <div id="visor" role="dialog" aria-label="Foto" hidden></div>
+  <section id="lista" hidden>
+    <h1>Histórico de exercícios</h1>
+    <div class="filtros">
+      <input id="busca" type="search" placeholder="Buscar pelo nome" aria-label="Buscar pelo nome">
+      <select id="periodo" aria-label="Período"><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option><option value="365">Últimos 12 meses</option><option value="0">Todo o histórico</option></select>
+      <select id="tipo" aria-label="Tipo"><option value="">Todos os tipos</option></select>
+      <select id="dist" aria-label="Distância" hidden></select>
+      <div id="distLivre" class="linha" hidden><input id="distDe" inputmode="decimal" placeholder="De (km)" aria-label="Distância mínima em km"><input id="distAte" inputmode="decimal" placeholder="Até (km)" aria-label="Distância máxima em km"></div>
+      <button id="soFotos" aria-pressed="false" hidden>📷 Só treinos com fotos</button>
+    </div>
+    <div class="numeros" id="totais"></div>
+    <div id="itens" aria-live="polite">Carregando…</div>
+    <button id="mais" hidden>Mostrar mais</button>
+  </section>
+  <section id="detalhe" hidden>
+    <button id="voltar">← Voltar</button>
+    <div id="corpo"></div>
+  </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" async></script>
+<script src="ponte.js" defer></script>
+</body>
+</html>
