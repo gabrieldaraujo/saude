@@ -46,17 +46,20 @@ function desenhar(){
     var b=el('button',undefined,'treino com'),ic=el('i',ICONES[t.tipo]||'🏅'),p=[nome(t.tipo),data(t.inicio),tempo(t.min)];
     if(t.km)p.push(n(t.km,2)+' km');if(t.volume)p.push(n(t.volume)+' kg');if(t.fotos)p.push('📷 '+t.fotos);
     ic.setAttribute('aria-hidden','true');b.append(ic,el('b',t.titulo||nome(t.tipo)),el('span',p.join(' · '),'suave'));
+    var cq=resumoConquistas(t);if(cq){b.append(el('span',cq,'conq'));ic.style.gridRow='1/4'}
     b.onclick=function(){abrir(t)};$('itens').append(b);
   });
   $('mais').hidden=f.length<=limite;
 }
 
-function abrir(t){
-  var vez=++aberto,c=$('corpo');rolagem=scrollY;ver('detalhe');
+var detDe='lista';
+function abrir(t,de){
+  var vez=++aberto,c=$('corpo');detDe=de||'lista';if(!de)rolagem=scrollY;ver('detalhe');
   var tt=el('div');tituloTreino(tt,t);c.replaceChildren(tt,el('div',nome(t.tipo)+' · '+data(t.inicio),'suave'));
   var g=el('div',undefined,'numeros');c.append(g);numero(g,tempo(t.min),'tempo');
   if(t.km){numero(g,n(t.km,2)+' km','distância');numero(g,ritmo(t.tipo,t.km,t.min),/Ride/.test(t.tipo)?'velocidade':'ritmo')}
   if(t.volume)numero(g,n(t.volume)+' kg','volume');if(t.fc)numero(g,n(t.fc)+' bpm','batimento médio');
+  cartaoConquistas(c,t);
   if(t.fotos||t.descartadas){var gal=el('div');c.append(gal);galeria(gal,t,vez)}
   var aviso=el('p','Carregando detalhes…','suave');c.append(aviso);
   google.script.run.withSuccessHandler(function(d){
@@ -168,17 +171,155 @@ function strava(c,g,t,d){
       mapa.fitBounds(linha.getBounds(),{padding:[20,20]});
     }else m.replaceWith(el('p','O mapa não carregou. Confira a internet.','suave'));
   }
-  if(d.parciais.length){
-    c.append(el('h2','Parciais por km'));
-    var topo=el('div',undefined,'parcial suave');['km','ritmo','elev.','bpm'].forEach(function(x,i){topo.append(el(i>1?'span':'div',x))});c.append(topo);
-    var vel=d.parciais.map(function(p){return p[1]?p[0]/p[1]:0}),max=Math.max.apply(null,vel);
-    d.parciais.forEach(function(p,i){
-      var l=el('div',undefined,'parcial'),x=el('div'),b=el('i',ritmo(t.tipo,p[0]/1000,p[1]/60)||'–');
+  var cv=el('div');c.append(cv);curvas(cv,g,t,d);
+  if(d.parciais.length)parciais(c,t,d.parciais);
+  var a=el('a','Abrir no Strava','link');a.href='https://www.strava.com/activities/'+encodeURIComponent(t.id);a.target='_blank';a.rel='noopener';c.append(a);
+}
+/** Parciais de 1 em 1 ou de 5 em 5 km, com o tempo somado. A mais rápida fica marcada. */
+function parciais(c,t,ps){
+  var cx=el('div'),abas=el('div',undefined,'sub'),lista=el('div'),de=1;abas.style.gridTemplateColumns='1fr 1fr';
+  function mostra(){
+    var g=[];ps.forEach(function(p,i){var k=Math.floor(i/de);if(!g[k])g[k]={m:0,s:0,e:0,b:0,bs:0};var x=g[k];x.m+=p[0];x.s+=p[1];x.e+=p[2];if(p[3]){x.b+=p[3]*p[1];x.bs+=p[1]}});
+    abas.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',+b.dataset.de===de)});
+    lista.replaceChildren();var topo=el('div',undefined,'parcial suave');['km','ritmo','elev.','bpm','tempo'].forEach(function(x,i){topo.append(el(i>1?'span':'div',x))});lista.append(topo);
+    var vel=g.map(function(x){return x.s?x.m/x.s:0}),max=Math.max.apply(null,vel),soma=0,cheias=g.map(function(x,i){return x.m>=de*950?vel[i]:0}),top=cheias.indexOf(Math.max.apply(null,cheias));
+    g.forEach(function(p,i){
+      var l=el('div',undefined,'parcial'+(g.length>1&&i===top?' top':'')),x=el('div'),b=el('i',ritmo(t.tipo,p.m/1000,p.s/60).replace(' /km','')||'–');soma+=p.s;
       b.style.width=(max?vel[i]/max*100:0)+'%';x.append(b);
-      l.append(el('div',p[0]<950&&i===d.parciais.length-1?n(p[0]/1000,2):String(i+1)),x,el('span',(p[2]>0?'+':'')+p[2]+' m'),el('span',p[3]||'–'));c.append(l);
+      var falta=p.m<de*950&&i===g.length-1;
+      l.append(el('div',falta?n((i*de)+p.m/1000,de>1?1:2):String((i+1)*de)),x,el('span',(p.e>0?'+':'')+p.e+' m'),el('span',p.bs?String(Math.round(p.b/p.bs)):'–'),el('span',relogio(soma)));lista.append(l);
     });
   }
-  var a=el('a','Abrir no Strava','link');a.href='https://www.strava.com/activities/'+encodeURIComponent(t.id);a.target='_blank';a.rel='noopener';c.append(a);
+  cx.append(el('h2','Detalhes por km'));
+  if(ps.length>5){[1,5].forEach(function(k){var b=botao(k+' km',function(){de=k;mostra()});b.dataset.de=k;abas.append(b)});cx.append(abas)}
+  cx.append(lista);mostra();c.append(cx);
+}
+
+// ---------- Gráficos do treino ----------
+var ZONAS=[['Máx. VO₂',.9,'z5'],['Anaeróbico',.8,'z4'],['Aeróbico',.7,'z3'],['Intensivo',.6,'z2'],['Aquecimento',.5,'z1']];
+/** Busca a gravação do treino e desenha tudo o que ela trouxer. */
+function curvas(c,g,t,d){
+  var vez=aberto,av=el('p','Carregando os gráficos…','suave');c.append(av);
+  google.script.run.withSuccessHandler(function(r){
+    if(vez!==aberto)return;av.remove();if(!r||!r.dur||!r.dur.length)return;
+    var soma=0;r.t=r.dur.map(function(x){var a=soma;soma+=x;return a});r.total=soma;
+    // o Strava conta a cadência de uma perna só; na corrida e na caminhada vale o dobro
+    var pe=/Run|Walk|Hike/.test(t.tipo),bici=/Ride/.test(t.tipo);
+    if(r.cad&&pe)r.cad=r.cad.map(function(x){return x===null?null:x*2});
+    if(r.cad&&!r.cad.some(function(x){return x>0}))r.cad=null;
+    if(r.local)mapaRitmo(r);
+    if(r.v&&t.km)graficoRitmo(c,r,t,bici);
+    if(r.fc&&r.fc.some(function(x){return x>0})){
+      var f=trechos(r,r.fc,function(x){return x>0});
+      graficoTreino(c,r,{nome:'Batimentos',un:'bpm',cor:'media',pts:f.pts,media:t.fc||f.media,area:1,nums:[[n(t.fc||f.media),'média'],[n(d.fcMax||f.max),'máximo']]});
+      var z=el('div',undefined,'cartao');c.append(z);zonas(z,r);
+    }
+    if(r.alt){
+      var a=trechos(r,r.alt,function(x){return x!==null}),ns=[[n(a.media),'média'],[n(Math.min.apply(null,r.alt.filter(function(x){return x!==null}))),'mínima'],[n(a.max),'máxima']];
+      if(d.elevacao)ns.push([n(d.elevacao),'ganho']);
+      if(a.pts.length>1)graficoTreino(c,r,{nome:'Elevação',un:'m',cor:'gordura',pts:a.pts,media:a.media,area:1,nums:ns});
+    }
+    if(r.inc)inclinacao(c,r);
+    if(r.cad){
+      var k=trechos(r,r.cad,function(x){return x>0});numero(g,n(k.media)+(pe?' ppm':' rpm'),'cadência média');
+      graficoTreino(c,r,{nome:'Cadência',un:pe?'passos por minuto':'rotações por minuto',cor:'sono',pts:k.pts,media:k.media,zero:1,nums:[[n(k.media),'média'],[n(k.maxPts),'máxima']]});
+      if(pe&&r.v){
+        var p=trechos(r,r.cad.map(function(x,i){return x>0&&r.v[i]>.3?r.v[i]*6000/x:null}),function(x){return x>0&&x<300});
+        if(p.pts.length>1)graficoTreino(c,r,{nome:'Passada',un:'cm',cor:'peso',pts:p.pts,media:p.media,zero:1,nums:[[n(p.media),'média'],[n(p.maxPts),'máxima']]});
+      }
+    }
+  }).withFailureHandler(function(e){if(vez===aberto)av.textContent='Os gráficos não carregaram: '+e.message}).telaCurvas(t.id);
+}
+/** Junta as leituras em até 180 trechos, para o gráfico caber na tela do celular. */
+function trechos(r,vs,vale){
+  var larg=Math.max(5,r.total/180),b=[],s=0,q=0,max=-Infinity;
+  vs.forEach(function(v,i){
+    if(!vale(v))return;var k=Math.floor(r.t[i]/larg),x=b[k]||(b[k]=[0,0]);
+    x[0]+=v*r.dur[i];x[1]+=r.dur[i];s+=v*r.dur[i];q+=r.dur[i];if(v>max)max=v;
+  });
+  var pts=[];b.forEach(function(x,k){pts.push({x:Math.min(r.total,(k+.5)*larg),v:x[0]/x[1],k:k})});
+  return{pts:pts,media:q?s/q:0,max:max,maxPts:pts.length?Math.max.apply(null,pts.map(function(p){return p.v})):0};
+}
+function graficoRitmo(c,r,t,bici){
+  var q=trechos(r,r.v,function(x){return x!==null}),mv=t.km*1000/(t.min*60),cem=/Swim/.test(t.tipo),dist=cem?100:1000;if(q.pts.length<2)return;
+  if(bici){graficoTreino(c,r,{nome:'Velocidade',un:'km/h',cor:'passos',casas:1,zero:1,area:1,pts:q.pts.map(function(p){return{x:p.x,v:p.v*3.6,k:p.k}}),media:mv*3.6,nums:[[n(mv*3.6,1),'média'],[n(q.maxPts*3.6,1),'máxima']]});return}
+  // no ritmo, menos é mais rápido: o eixo fica de cabeça para baixo e as paradas encostam no fundo
+  var med=dist/mv,fundo=med*1.9,pts=q.pts.map(function(p){return{x:p.x,v:p.v>0?Math.min(fundo,dist/p.v):fundo,k:p.k,parado:!(p.v>0)||dist/p.v>fundo}});
+  graficoTreino(c,r,{nome:'Ritmo',un:cem?'min/100 m':'min/km',cor:'passos',area:1,vira:1,pts:pts,media:med,mostra:relogio,nums:[[relogio(med),'médio'],[relogio(dist/q.maxPts),'mais rápido']]});
+}
+/** Um gráfico ao longo do treino: linha com fundo, ou pontos quando o valor muda aos saltos (cadência, passada). */
+function graficoTreino(c,r,m){
+  var k=el('div',undefined,'cartao graf curva'),h=el('h2',m.nome+' '),nm=el('div',undefined,'cnums'),mo=m.mostra||function(v){return n(v,m.casas)},leitura=el('div',c.querySelector('.curva')?'':'Toque no gráfico para ver cada momento.','leitura suave');
+  h.append(el('span','('+m.un+')','suave'));m.nums.forEach(function(x){numero(nm,x[0],x[1])});nm.style.gridTemplateColumns='repeat('+m.nums.length+',1fr)';k.append(h,nm,leitura);c.append(k);
+  var W=Math.max(240,k.clientWidth-30),H=160,E=44,D=6,T=10,B=24,vs=m.pts.map(function(p){return p.v}),lo=Math.min.apply(null,vs),hi=Math.max.apply(null,vs),a,b,passo;
+  if(m.vira){passo=[15,30,60,120,180,300,600].filter(function(q){return(hi-lo)/q<=4})[0]||900}
+  else{var br=((hi-(m.zero?0:lo))||1)/3.5,p10=Math.pow(10,Math.floor(Math.log10(br)));passo=Math.max(1,[1,2,5,10].map(function(q){return q*p10}).filter(function(q){return q>=br*.999})[0])}
+  a=m.zero?0:Math.floor(lo/passo+1e-9)*passo;b=Math.ceil(hi/passo-1e-9)*passo;if(b<=a)b=a+passo;
+  var X=function(x){return E+x/r.total*(W-E-D)},Y=function(v){var f=(v-a)/(b-a);return T+(m.vira?f:1-f)*(H-T-B)},cor='var(--g-'+m.cor+')',chao=H-B;
+  var s=svg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':m.nome+' ao longo do treino. '+m.nums.map(function(x){return x[1]+' '+x[0]}).join(', ')+'.'},k);
+  for(var v=a;v<=b+passo*1e-6;v+=passo){svg('line',{x1:E,x2:W-D,y1:Y(v),y2:Y(v),stroke:'var(--linha)'},s);svg('text',{x:E-6,y:Y(v)+4,'text-anchor':'end'},s).textContent=mo(v)}
+  [0,.5,1].forEach(function(f){svg('text',{x:X(r.total*f),y:H-6,'text-anchor':f===1?'end':f?'middle':'start'},s).textContent=relogio(r.total*f)});
+  if(m.area){
+    // a linha para onde faltam leituras
+    var tr=[];m.pts.forEach(function(p,i){if(!i||p.k-m.pts[i-1].k>3)tr.push([]);tr[tr.length-1].push(p)});
+    tr.forEach(function(q){
+      var l=q.map(function(p){return X(p.x).toFixed(1)+','+Y(p.v).toFixed(1)}).join(' ');
+      svg('polygon',{points:X(q[0].x).toFixed(1)+','+chao+' '+l+' '+X(q[q.length-1].x).toFixed(1)+','+chao,fill:cor,opacity:.18},s);
+      svg('polyline',{points:l,fill:'none',stroke:cor,'stroke-width':1.8,'stroke-linejoin':'round','stroke-linecap':'round'},s);
+    });
+  }else m.pts.forEach(function(p){svg('circle',{cx:X(p.x).toFixed(1),cy:Y(p.v).toFixed(1),r:1.8,fill:cor},s)});
+  svg('line',{'class':'tipico',x1:E,x2:W-D,y1:Y(m.media),y2:Y(m.media),stroke:'var(--texto)','stroke-width':1.2,'stroke-dasharray':'6 4',opacity:.7},s);
+  var guia=svg('line',{y1:T,y2:chao,stroke:'var(--suave)','stroke-dasharray':'3 3',visibility:'hidden'},s),bola=svg('circle',{r:4.5,fill:cor,stroke:'var(--cartao)','stroke-width':2,visibility:'hidden'},s);
+  function mover(e){
+    var q=s.getBoundingClientRect(),g=(e.clientX-q.left)*W/q.width,p=m.pts.reduce(function(x,y){return Math.abs(X(y.x)-g)<Math.abs(X(x.x)-g)?y:x});
+    [['x1',X(p.x)],['x2',X(p.x)],['visibility','visible']].forEach(function(o){guia.setAttribute(o[0],o[1])});[['cx',X(p.x)],['cy',Y(p.v)],['visibility','visible']].forEach(function(o){bola.setAttribute(o[0],o[1])});
+    leitura.replaceChildren(el('b',p.parado?'quase parado':mo(p.v)+' '+m.un),' · aos '+relogio(p.x));
+  }
+  s.addEventListener('pointermove',mover);s.addEventListener('pointerdown',mover);
+}
+/** Tempo em cada zona, pela frequência máxima da pessoa. */
+function zonas(k,r){
+  k.replaceChildren(el('h2','Zonas de batimento'));
+  function pedir(){
+    var f=el('div',undefined,'form'),lb=el('label','Sua frequência cardíaca máxima'),i=el('input'),l=el('div',undefined,'linha');i.inputMode='numeric';i.maxLength=3;i.value=r.fcTeto||'';lb.append(i);
+    var sv=botao('Salvar',function(){
+      var v=Number(i.value.trim());if(!(v>=100&&v<=230)){recado('Use um número de 100 a 230.');return}sv.disabled=true;sv.textContent='Salvando…';
+      google.script.run.withSuccessHandler(function(x){r.fcTeto=x;zonas(k,r)}).withFailureHandler(function(e){recado('Não salvou: '+e.message);sv.disabled=false;sv.textContent='Salvar'}).salvarFcTeto(v);
+    },'principal');l.append(sv);if(r.fcTeto)l.append(botao('Cancelar',function(){zonas(k,r)}));
+    f.append(lb,el('p','No Zepp, é o maior número da zona "Máx. VO₂". Basta informar uma vez.','suave'),l);k.replaceChildren(el('h2','Zonas de batimento'),f);
+  }
+  if(!r.fcTeto){pedir();return}
+  var lim=ZONAS.map(function(z){return Math.floor(r.fcTeto*z[1]+1e-9)}),q=[0,0,0,0,0],tudo=0,abaixo=0;
+  r.fc.forEach(function(v,i){if(!(v>0))return;tudo+=r.dur[i];for(var j=0;j<5;j++)if(v>=lim[j]){q[j]+=r.dur[i];return}abaixo+=r.dur[i]});
+  ZONAS.forEach(function(z,j){
+    var l=el('div',undefined,'zona'),e=el('div'),b=el('div',undefined,'trilho'),i=el('i'),pc=q[j]/tudo*100;
+    e.append(el('b',z[0]),el('span',lim[j]+'–'+(j?lim[j-1]-1:r.fcTeto)+' bpm','suave'));i.style.cssText='width:'+pc+'%;background:var(--'+z[2]+')';b.append(i);
+    l.append(e,el('span',Math.round(pc)+'%'),el('b',relogio(q[j])),b);k.append(l);
+  });
+  if(abaixo>=1)k.append(el('p','Abaixo de '+lim[4]+' bpm: '+relogio(abaixo)+'.','suave'));
+  k.append(botao('Frequência máxima: '+r.fcTeto+' bpm · alterar',pedir,'discreto'));
+}
+/** Quanto do treino foi subida, plano e descida. */
+function inclinacao(c,r){
+  var q=[0,0,0],tudo=0;r.inc.forEach(function(v,i){if(v===null||r.v&&!(r.v[i]>.3))return;tudo+=r.dur[i];q[v>=3?0:v<=-3?2:1]+=r.dur[i]});if(!tudo)return;
+  var k=el('div',undefined,'cartao'),l=el('div',undefined,'incl'),s=svg('svg',{viewBox:'0 0 120 120','aria-hidden':'true'},l),t=el('div'),R=48,V=2*Math.PI*R,ini=0;
+  [['Subida','z5'],['Plano','z4'],['Descida','z2']].forEach(function(z,j){
+    var f=q[j]/tudo,arco=Math.max(0,f*V-(f<1?3:0));
+    if(q[j])svg('circle',{cx:60,cy:60,r:R,fill:'none',stroke:'var(--'+z[1]+')','stroke-width':12,'stroke-dasharray':arco+' '+(V-arco),'stroke-dashoffset':-ini*V,transform:'rotate(-90 60 60)'},s);ini+=f;
+    var x=el('div'),p=el('i');p.style.background='var(--'+z[1]+')';x.append(p,el('span',z[0]),el('span',Math.round(f*100)+'%','suave'),el('b',relogio(q[j])));t.append(x);
+  });
+  l.append(t);k.append(el('h2','Inclinação'),l,el('p','Subida e descida: a partir de 3% de inclinação.','suave'));c.append(k);
+}
+/** Pinta o percurso pelo ritmo: do mais lento ao mais rápido deste treino. */
+function mapaRitmo(r){
+  if(!mapa||!window.L||!r.v||!$('mapa'))return;
+  var CR=['#2f9e6e','#9bbf3b','#f2b134','#f07f2e','#e03e3e'],p=[];r.local.forEach(function(x,i){if(x&&r.v[i]!==null)p.push([x,r.v[i]])});if(p.length<10)return;
+  p=p.map(function(x,i){var a=0,q=0;for(var j=Math.max(0,i-2);j<=Math.min(p.length-1,i+2);j++){a+=p[j][1];q++}return[x[0],a/q]});
+  var o=p.map(function(x){return x[1]}).sort(function(a,b){return a-b}),lo=o[Math.floor(o.length*.05)],hi=o[Math.floor(o.length*.95)];if(hi-lo<.2)return;
+  function cls(v){return Math.max(0,Math.min(4,Math.floor((v-lo)/(hi-lo)*5)))}
+  for(var i=0;i<p.length-1;){var k=cls(p[i][1]),q=[p[i][0]];while(i<p.length-1&&cls(p[i][1])===k)q.push(p[++i][0]);L.polyline(q,{color:CR[k],weight:5,interactive:false}).addTo(mapa)}
+  mapa.eachLayer(function(x){if(x instanceof L.CircleMarker)x.bringToFront()});
+  var l=el('div',undefined,'lento'),b=el('i');b.style.background='linear-gradient(90deg,'+CR.join(',')+')';l.append(el('span','Lento'),b,el('span','Rápido'));$('mapa').after(l);
 }
 
 function series(c,lista){
@@ -199,7 +340,8 @@ function pontos(s){
   return r;
 }
 
-$('voltar').onclick=function(){aberto++;if(mapa){mapa.remove();mapa=null}ver('lista');scrollTo(0,rolagem)};
+$('voltar').onclick=function(){aberto++;if(mapa){mapa.remove();mapa=null}ver(detDe);scrollTo(0,detDe==='lista'?rolagem:rolConq)};
+$('verConq').onclick=function(){abrirConquistas($('tipo').value)};
 $('soFotos').onclick=function(){comFotos=!comFotos;this.setAttribute('aria-pressed',comFotos);limite=50;desenhar()};
 $('mais').onclick=function(){limite+=50;desenhar()};
 ['busca','periodo','tipo','dist','distDe','distAte'].forEach(function(i){$(i).addEventListener('input',function(){limite=50;desenhar()})});
@@ -217,9 +359,125 @@ function arrumar(t){
   return t;
 }
 function carregarLista(){google.script.run.withSuccessHandler(function(r){
-  treinos=r.map(arrumar);$('soFotos').hidden=!r.some(function(t){return t.fotos});if($('soFotos').hidden)comFotos=false;var tipos={},antes=$('tipo').value;$('tipo').length=1;r.forEach(function(t){tipos[nome(t.tipo)]=1});
-  Object.keys(tipos).sort().forEach(function(t){$('tipo').append(new Option(t,t))});$('tipo').value=antes;if($('tipo').selectedIndex<0)$('tipo').value='';desenhar();boasVindas();
+  treinos=r.map(arrumar);calcularConquistas();$('soFotos').hidden=!r.some(function(t){return t.fotos});if($('soFotos').hidden)comFotos=false;var tipos={},antes=$('tipo').value;$('tipo').length=1;r.forEach(function(t){tipos[nome(t.tipo)]=1});
+  Object.keys(tipos).sort().forEach(function(t){$('tipo').append(new Option(t,t))});$('tipo').value=antes;if($('tipo').selectedIndex<0)$('tipo').value='';desenhar();boasVindas();carregarMarcas();
 }).withFailureHandler(function(e){$('itens').textContent='Não foi possível carregar: '+e.message}).telaTreinos()}
+// ---------- Conquistas ----------
+// 🏆 melhor marca até hoje · 🥈🥉 segunda e terceira · ⬆️ carga que subiu na época e já foi superada
+// Tudo é calculado no aparelho, com contas fixas. rapido = segundos por km (ou por 100 m) abaixo dos quais é erro do GPS.
+var ESPORTES=[
+  {re:/Run/,minimo:3,rapido:150,trechos:[1,5,10,21,42]},
+  {re:/Ride/,minimo:10,rapido:40,trechos:[1,10,20,40,100]},
+  {re:/Walk|Hike/,minimo:2,rapido:240,trechos:[1,5,10]},
+  {re:/Swim/,minimo:.5,rapido:500,trechos:[]}
+];
+var MEDALHA=['🏆','🥈','🥉'],marcasKm={},conq={esportes:[],por:{}},conqDe='lista',conqTipo='',rolConq=0;
+function relogio(s){s=Math.round(s);var h=Math.floor(s/3600),m=Math.floor(s%3600/60);return(h?h+':'+dois(m):m)+':'+dois(s%60)}
+function calcularConquistas(){
+  var g={};conq={esportes:[],por:{}};
+  treinos.forEach(function(t){if(t.km>0){var k=nome(t.tipo);(g[k]=g[k]||[]).push(t)}});
+  Object.keys(g).forEach(function(k){
+    var ts=g[k],e=ESPORTES.filter(function(x){return x.re.test(ts[0].tipo)})[0],marcas=[];
+    if(ts.length<3)return; // com um ou dois treinos, tudo seria recorde
+    function ordem(titulo,lista,valor,mostra){
+      lista=lista.map(function(t){return{t:t,v:valor(t)}}).filter(function(x){return x.v>0}).sort(function(a,b){return b.v-a.v||a.t.inicio-b.t.inicio}).slice(0,3);
+      if(!lista.length)return;
+      lista.forEach(function(x,i){x.mostra=mostra(x);(conq.por[x.t.id]=conq.por[x.t.id]||[]).push({pos:i,titulo:titulo,mostra:x.mostra})});
+      marcas.push({titulo:titulo,lista:lista});
+    }
+    ordem('Maior distância',ts,function(t){return t.km},function(x){return n(x.v,2)+' km'});
+    if(e){
+      ordem(/Ride/.test(ts[0].tipo)?'Maior velocidade média':'Melhor ritmo médio',ts.filter(function(t){return t.km>=e.minimo&&t.min*60/t.km>=e.rapido}),function(t){return t.km/t.min},function(x){return ritmo(x.t.tipo,x.t.km,x.t.min)});
+      e.trechos.forEach(function(d){
+        ordem(d===1?'Km mais rápido':'Melhores '+d+' km',ts,function(t){var s=(marcasKm[t.id]||{})[d];return s&&s/d>=e.rapido?1/s:0},function(x){return relogio(1/x.v)+(/Ride/.test(x.t.tipo)?' · '+ritmo(x.t.tipo,d,1/x.v/60):d>1?' · '+ritmo(x.t.tipo,d,1/x.v/60):'')});
+      });
+    }
+    conq.esportes.push({nome:k,q:ts.length,marcas:marcas});
+  });
+  conq.esportes.sort(function(a,b){return b.q-a.q});
+  // cargas: cada vez que a maior carga de um exercício subiu
+  Object.keys(dados.marcas||{}).forEach(function(ex){
+    var p=dados.marcas[ex];
+    p.forEach(function(x,i){if(i)(conq.por[x[3]]=conq.por[x[3]]||[]).push({pos:i===p.length-1?0:9,carga:true,titulo:ex,mostra:n(x[1],2)+' kg (antes '+n(p[i-1][1],2)+')'})});
+  });
+}
+function conquistasMudaram(){calcularConquistas();if(treinos.length)desenhar();if(diario)painel();if(!$('conquistas').hidden){var y=scrollY;telaConquistas();scrollTo(0,y)}}
+function carregarMarcas(){servidor('telaMarcas').then(function(r){marcasKm=r||{};conquistasMudaram();festejar()}).catch(function(){})} // sem elas, só faltam os recordes por trecho
+/** Recorde de distância dos últimos 7 dias que ainda não foi mostrado neste aparelho. */
+function festejar(){
+  var vistos=lembrar('saude_recordes'),agora={},novos=[];
+  conq.esportes.forEach(function(e){e.marcas.forEach(function(m){
+    var x=m.lista[0],ch=e.nome+'|'+m.titulo;agora[ch]=x.t.id;
+    if(vistos&&vistos[ch]!==x.t.id&&m.lista.length>1&&x.t.inicio>Date.now()-7*864e5)novos.push('🏆 '+e.nome+': '+m.titulo.toLowerCase()+', '+x.mostra);
+  })});
+  guardar('saude_recordes',agora);
+  if(novos.length&&!$('dialogo').open&&!atual)janelaRecordes(novos.length>1?novos.length+' recordes novos!':'Recorde novo!',novos);
+}
+function janelaRecordes(titulo,linhas){mensagem(titulo);var c=el('div',undefined,'medlista');linhas.forEach(function(x){c.append(el('div',x))});$('dialogoTitulo').after(c);$('dialogoTitulo').textContent='🎉 '+titulo}
+function resumoConquistas(t){
+  var c=conq.por[t.id]||[],k=c.filter(function(x){return x.carga}),r=c.filter(function(x){return!x.carga}).sort(function(a,b){return a.pos-b.pos});
+  if(r.length)return MEDALHA[r[0].pos]+' '+r[0].titulo+(r.length>1?' e mais '+(r.length-1):'');
+  var top=k.filter(function(x){return!x.pos}).length;
+  return top?'🏆 '+top+(top>1?' recordes de carga':' recorde de carga'):k.length?'⬆️ '+k.length+(k.length>1?' cargas subiram':' carga subiu'):'';
+}
+function cartaoConquistas(c,t){
+  var l=(conq.por[t.id]||[]).slice().sort(function(a,b){return a.pos-b.pos});if(!l.length)return;
+  var k=el('div',undefined,'cartao medlista');k.append(el('h2','Conquistas'));
+  l.forEach(function(x){var d=el('div');d.append(el('span',(x.pos>2?'⬆️':MEDALHA[x.pos])+' '+x.titulo),el('b',x.mostra));k.append(d)});c.append(k);
+}
+function abrirConquistas(tipo){conqDe=aberta();conqTipo=tipo;if(conqDe==='lista')rolagem=scrollY;telaConquistas();ver('conquistas')}
+function telaConquistas(){
+  var c=$('conquistas'),v=botao('← Voltar',function(){ver(conqDe);if(conqDe==='lista')scrollTo(0,rolagem)});v.style.width='auto';
+  c.replaceChildren(v,el('h1','🏆 Conquistas'));
+  var temCarga=Object.keys(dados.marcas||{}).length,ops=conq.esportes.map(function(e){return e.nome}).concat(temCarga?['Cargas da musculação']:[]);
+  if(!ops.length){c.append(el('p','As conquistas aparecem a partir de três treinos do mesmo tipo.','suave'));return}
+  if(ops.indexOf(conqTipo)<0)conqTipo=ops[0];
+  var s=el('select');s.setAttribute('aria-label','Tipo de treino');ops.forEach(function(o){s.append(new Option(o,o))});s.value=conqTipo;s.onchange=function(){conqTipo=s.value;telaConquistas()};s.style.marginBottom='16px';c.append(s);
+  var e=conq.esportes.filter(function(x){return x.nome===conqTipo})[0];
+  if(!e){telaCargas(c);return}
+  e.marcas.forEach(function(m){
+    var k=el('div',undefined,'cartao podio');k.append(el('h2',m.titulo));
+    m.lista.forEach(function(x,i){
+      var b=botao('',function(){
+        var abre=leg.hidden;c.querySelectorAll('.legenda').forEach(function(y){y.hidden=true;y.previousSibling.setAttribute('aria-expanded','false')});
+        leg.hidden=!abre;b.setAttribute('aria-expanded',abre);
+      },'',m.titulo+', '+(i+1)+'º lugar: '+x.mostra+', '+data(x.t.inicio)),leg=legenda(m,x,i);
+      b.setAttribute('aria-expanded','false');b.append(el('i',MEDALHA[i]),el('b',x.mostra),el('span',new Date(x.t.inicio).toLocaleDateString('pt-BR'),'suave'));k.append(b,leg);
+    });c.append(k);
+  });
+  c.append(el('p','Toque em uma marca para ver o que ela significa e abrir o treino.'+(ESPORTES[0].re.test(e.marcas[0].lista[0].t.tipo)?' O ritmo médio só conta treinos de 3 km ou mais.':'')+' Os trechos usam as parciais de cada km, então a primeira e a última parte incompletas ficam de fora.','suave'));
+}
+/** O que se abre ao tocar em uma marca: o que ela significa, os dados do treino e o caminho até ele. */
+function legenda(m,x,i){
+  var t=x.t,d=el('div',undefined,'legenda'),bici=/Ride/.test(t.tipo),km=(/^Melhores (\d+) km$/.exec(m.titulo)||[])[1],lugar=['A melhor marca','A segunda melhor marca','A terceira melhor marca'][i];
+  var o=m.titulo==='Maior distância'?'em distância num só treino':km?'nos '+km+' km seguidos mais rápidos dentro de um treino':m.titulo==='Km mais rápido'?'em um único km, dentro de um treino':bici?'de velocidade média no treino inteiro':'de ritmo médio no treino inteiro';
+  var p=[data(t.inicio)+', às '+new Date(t.inicio).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),n(t.km,2)+' km em '+tempo(t.min)+' · '+ritmo(t.tipo,t.km,t.min)];if(t.fc)p.push(n(t.fc)+' bpm de batimento médio');
+  d.hidden=true;d.append(el('b',t.titulo||nome(t.tipo)),el('div',lugar+' '+o+'.'));p.forEach(function(y){d.append(el('div',y,'suave'))});
+  d.append(botao('Abrir este treino →',function(){rolConq=scrollY;abrir(t,'conquistas')},'principal'));return d;
+}
+function telaCargas(c){
+  var m=dados.marcas,l=Object.keys(m).map(function(ex){var p=m[ex];return{ex:ex,p:p,u:p[p.length-1]}}).sort(function(a,b){return(b.p.length>1)-(a.p.length>1)||b.u[0]-a.u[0]});
+  l.forEach(function(x){
+    var d=el('details',undefined,'cartao'),s=el('summary',undefined,'carga'),q=x.p.length,t=el('span');s.append(icone(x.ex),t);
+    t.append(el('b',x.ex),el('span',q>1?'🏆 '+n(x.u[1],2)+' kg · '+new Date(x.u[0]).toLocaleDateString('pt-BR'):n(x.u[1],2)+' kg desde o começo','suave'));
+    if(q>1)s.append(el('strong','+'+n(x.u[1]-x.p[0][1],2)+' kg'));
+    d.append(s);x.p.slice().reverse().forEach(function(y,i){var r=el('div',undefined,'serie');r.append(el('span',(i===q-1?'Começo':i?'⬆️':'🏆')+' '+n(y[1],2)+' kg × '+n(y[2])),el('span',new Date(y[0]).toLocaleDateString('pt-BR'),'suave'));d.append(r)});c.append(d);
+  });
+  c.append(el('p','Toque em um exercício para ver cada vez que a carga subiu. Aquecimento e exercícios com ajuda da máquina (em que menos peso é melhor) não contam.','suave'));
+}
+/** O que a série j do treino em andamento conquistou; vazio se não for a primeira com essa marca. */
+function conquistaSerie(e,j){
+  var s=e.series[j],m=(dados.marcas||{})[e.nome],h=(dados.historico[e.nome]||[])[0];if(!s.ok||!(s.kg>0)||!(s.reps>0)||!m)return null;
+  var antes=e.series.slice(0,j).filter(function(x){return x.ok&&x.reps>0}),rec=m[m.length-1][1],maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
+  if(s.kg>rec)return s.kg>maior?{rec:true,kg:s.kg,t:'🏆 Recorde de carga: '+n(s.kg,2)+' kg (antes '+n(rec,2)+')'}:null;
+  if(!h)return null;
+  var ult=h.series.reduce(function(a,x){return Math.max(a,Number(x[0])||0)},0),reps=h.series.reduce(function(a,x){return Number(x[0])===ult?Math.max(a,Number(x[1])||0):a},0);
+  if(!ult)return null;
+  if(s.kg>ult)return s.kg>maior?{t:'⬆️ +'+n(s.kg-ult,2)+' kg que na última vez'}:null;
+  if(s.kg===ult&&reps&&s.reps>reps&&!antes.some(function(x){return x.kg>=s.kg&&x.reps>=s.reps}))return{t:'💪 +'+(s.reps-reps)+(s.reps-reps>1?' repetições':' repetição')+' que na última vez'};
+  return null;
+}
+
 // ---------- Modo claro / escuro ----------
 function botaoModo(){var esc=document.documentElement.dataset.modo==='escuro';$('modo').textContent=esc?'☀️':'🌙';$('modo').title=esc?'Usar modo claro':'Usar modo escuro';$('modo').setAttribute('aria-label',$('modo').title)}
 $('modo').onclick=function(){
@@ -254,7 +512,7 @@ function boasVindas(){
   $('olaDia').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})+(q?' · '+q+(q>1?' treinos':' treino')+' na semana':'');
 }
 function ver(id){
-  ['lista','detalhe','musc','treino','editor','biblioteca','exames','exame','exameNovo','dietas','dieta','dietaNova','diario','diarioNovo','medidas'].forEach(function(s){$(s).hidden=s!==id});
+  ['lista','detalhe','conquistas','musc','treino','editor','biblioteca','exames','exame','exameNovo','dietas','dieta','dietaNova','diario','diarioNovo','medidas','sono'].forEach(function(s){$(s).hidden=s!==id});
   var abas={lista:'abaLista',musc:'abaMusc',exames:'abaExames',dietas:'abaDietas',diario:'abaDiario'};$('ola').hidden=$('abas').hidden=$('sinc').hidden=!abas[id];
   for(var a in abas)if(a===id)$(abas[a]).setAttribute('aria-current','page');else $(abas[a]).removeAttribute('aria-current');
   scrollTo(0,0);
@@ -262,10 +520,10 @@ function ver(id){
 // ---------- Botão voltar do celular ----------
 // cada tela mais funda vira uma entrada no histórico do navegador; ao voltar, o app sobe um nível em vez de fechar
 var pos=0,hist=(window.google&&google.script&&google.script.history)||null;
-function aberta(){return['biblioteca','detalhe','treino','editor','exame','exameNovo','dieta','dietaNova','diarioNovo','medidas','musc','exames','dietas','lista'].filter(function(s){return!$(s).hidden})[0]||'diario'}
+function aberta(){return['biblioteca','detalhe','conquistas','treino','editor','exame','exameNovo','dieta','dietaNova','diarioNovo','medidas','sono','musc','exames','dietas','lista'].filter(function(s){return!$(s).hidden})[0]||'diario'}
 function laudoAberto(){return exVista==='hist'&&exData?1:0}
 function nivel(){
-  var s=aberta(),n={diario:0,lista:1,detalhe:2,musc:1,exames:1,dietas:1,dieta:2,dietaNova:2,diarioNovo:2,medidas:2,treino:2,editor:2,biblioteca:3,exame:2,exameNovo:2}[s];
+  var s=aberta(),n={diario:0,lista:1,detalhe:detDe==='conquistas'?3:detDe==='diario'?1:2,conquistas:2,musc:1,exames:1,dietas:1,dieta:2,dietaNova:2,diarioNovo:2,medidas:2,sono:1,treino:2,editor:2,biblioteca:3,exame:2,exameNovo:2}[s];
   return n+(s.indexOf('exame')===0?laudoAberto():0)+(visorAtual?1:0)+($('dialogo').open?1:0);
 }
 function subir(){
@@ -314,7 +572,7 @@ function resumo(s){return s.series.map(function(x){return(x[0]===''?'':mostraNum
 
 function carregarMusc(){
   google.script.run.withSuccessHandler(function(d){
-    dados=d;programas();if(atual&&!$('treino').hidden)telaTreino();
+    dados=d;conquistasMudaram();programas();if(atual&&!$('treino').hidden)telaTreino();
   }).withFailureHandler(function(e){if(!dados.programas.length)$('programas').textContent='Não foi possível carregar: '+e.message}).telaMusculacao();
 }
 function programas(){
@@ -328,6 +586,7 @@ function programas(){
     var l=el('div',undefined,'linha');l.append(botao('Iniciar treino',function(){iniciar(p)},'principal'));
     k.append(h,el('div',p.exercicios.length+' exercícios · '+t+' séries','suave'),l);c.append(k);
   });
+  if(Object.keys(dados.marcas||{}).length){var ev=botao('🏆 Evolução das cargas',function(){abrirConquistas('Cargas da musculação')});ev.style.marginBottom='8px';c.append(ev)}
   c.append(botao('+ Novo programa',function(){editar({id:'',titulo:'',exercicios:[]})}));
   var v=botao('Treino livre, sem programa',function(){iniciar({titulo:'Treino livre',exercicios:[]})},'discreto');c.append(v);
 }
@@ -354,13 +613,16 @@ function telaTreino(){
       var d=document.createElement('details');d.append(el('summary','Última: '+resumo(hist[0])));
       hist.slice(1).forEach(function(s){d.append(el('div',new Date(s.data).toLocaleDateString('pt-BR')+': '+resumo(s),'suave'))});k.append(d);
     }
+    var selos=[];function verSelos(){selos.forEach(function(x,j){var q=conquistaSerie(e,j);x.textContent=q?q.t:'';x.hidden=!q})}
     var cab=el('div',undefined,'marca cab');['','kg','reps','feita',''].forEach(function(x){cab.append(el('span',x))});k.append(cab);
     e.series.forEach(function(s,j){
       var l=el('div',undefined,'marca'+(s.ok?' feita':''));
-      var campo=function(ch,modo,rot){var x=el('input');x.inputMode=modo;x.value=mostraNum(s[ch]);x.setAttribute('aria-label',rot+' da série '+(j+1)+', '+e.nome);x.onfocus=function(){x.select()};x.oninput=function(){s[ch]=valor(x.value);grava()};return x};
-      var ok=botao('✓',function(){s.ok=!s.ok;l.classList.toggle('feita',s.ok);ok.setAttribute('aria-pressed',s.ok);grava()},'ok','Série '+(j+1)+' feita, '+e.nome);ok.setAttribute('aria-pressed',s.ok);
+      var campo=function(ch,modo,rot){var x=el('input');x.inputMode=modo;x.value=mostraNum(s[ch]);x.setAttribute('aria-label',rot+' da série '+(j+1)+', '+e.nome);x.onfocus=function(){x.select()};x.oninput=function(){s[ch]=valor(x.value);grava();verSelos()};return x};
+      var ok=botao('✓',function(){s.ok=!s.ok;l.classList.toggle('feita',s.ok);ok.setAttribute('aria-pressed',s.ok);grava();verSelos()},'ok','Série '+(j+1)+' feita, '+e.nome);ok.setAttribute('aria-pressed',s.ok);
       l.append(el('span',String(j+1),'suave'),campo('kg','decimal','Carga'),campo('reps','numeric','Repetições'),ok,botao('−',function(){e.series.splice(j,1);grava();telaTreino()},'mini discreto','Tirar série '+(j+1)));k.append(l);
+      var sl=el('div','','conq');sl.setAttribute('role','status');selos.push(sl);k.append(sl);
     });
+    verSelos();
     var pe=el('div',undefined,'linha');
     pe.append(botao('+ Série',function(){var u=e.series[e.series.length-1];e.series.push({kg:u?u.kg:'',reps:u?u.reps:'',ok:false});grava();telaTreino()}),
       botao('Trocar',function(){trocarEx(e.nome,function(n){atual.exercicios[i]=novoEx({nome:n,series:e.series.length||3,min:'',max:'',descanso:e.descanso,obs:''});grava();telaTreino()})}));
@@ -376,10 +638,12 @@ function finalizar(){
   perguntar('Finalizar o treino?',falta?(falta>1?falta+' séries não marcadas ficarão de fora.':'1 série não marcada ficará de fora.'):(feitas>1?'As '+feitas+' séries foram marcadas.':'A série foi marcada.'),'Finalizar',encerrar);
 }
 function encerrar(){
-  var t={id:atual.id,titulo:atual.titulo,inicio:atual.inicio,fim:Date.now(),series:[]};
+  var t={id:atual.id,titulo:atual.titulo,inicio:atual.inicio,fim:Date.now(),series:[]},recs=[];
+  atual.exercicios.forEach(function(e){var m=null;e.series.forEach(function(s,j){var q=conquistaSerie(e,j);if(q&&q.rec)m=q});if(m)recs.push('🏆 '+e.nome+': '+n(m.kg,2)+' kg')});
   atual.exercicios.forEach(function(e){var n=0;e.series.forEach(function(s){if(s.ok)t.series.push([e.nome,++n,s.kg,s.reps])})});
   fila.push(t);if(!guardar('saude_fila',fila)){fila.pop();return}
   atual=null;guardar('saude_treino',null);programas();ver('musc');enviar();
+  if(recs.length)janelaRecordes(recs.length>1?recs.length+' recordes de carga!':'Recorde de carga!',recs);
 }
 function enviar(){
   if(salvando||!fila.length)return;salvando=true;var t=fila[0];recado('Salvando o treino…',true);
@@ -1621,7 +1885,7 @@ var MEDIDAS=[
   {nome:'Sono',casas:1,barras:true,cor:'sono',mostra:horas,por:' por noite'},
   {nome:'Passos',casas:0,barras:true,cor:'passos',por:' por dia'},
   {nome:'Batimento médio',un:' bpm',casas:0,barras:true,corte:true,cor:'media',nota:'O Zepp marca cerca de 4 batimentos a menos que o Google Fit. Diferença pequena entre épocas pode ser só a troca de fonte.'},
-  {nome:'Batimento em repouso',un:' bpm',casas:0,barras:true,corte:true,cor:'repouso',nota:'Só existe nos dias que vieram do Google Fit.'}
+  {nome:'Batimento em repouso',un:' bpm',casas:0,barras:true,corte:true,cor:'repouso',nota:'Existe nos dias que vieram do Google Fit ou da ligação automática com o relógio.'}
 ];
 // barras: barra em vez de linha. corte: o eixo não começa em zero (senão todas as barras pareceriam iguais) e a tela avisa.
 function mostraMed(m,v){return m.mostra?m.mostra(v):n(v,m.casas)+(m.un||'')}
@@ -1632,18 +1896,22 @@ function carregarDiario(){
 }
 /** Uma série [dia, valor] por medida, da mais antiga à mais nova. */
 function montarDiario(r){
-  var peso={},gord={},s={Sono:[],Passos:[],'Batimento médio':[],'Batimento em repouso':[]},fim=-1/0;
+  var hj=numDia(hojeLocal()),ult,por={},peso={},gord={},s={Sono:[],Passos:[],'Batimento médio':[],'Batimento em repouso':[]},fim=-1/0;
   r.corpo.slice().reverse().forEach(function(l){var d=numDia(l[0]);if(l[1]!=='')peso[d]=l[1];if(l[2]!=='')gord[d]=l[2]});
   r.dias.forEach(function(l){
     var d=numDia(l[0]);if(l[2]!==''&&peso[d]===undefined)peso[d]=l[2];
-    [['Passos',1],['Batimento médio',3],['Batimento em repouso',4],['Sono',5]].forEach(function(k){if(l[k[1]]!=='')s[k[0]].push([d,l[k[1]]])});
+    por[d]={passos:l[1],media:l[3],sono:l[5],dormiu:l[7],acordou:l[8],profundo:l[6],rem:l[9]===undefined?'':l[9]};
+    // o dia de hoje ainda não acabou: aparece no painel, mas não entra nas médias de passos e batimentos
+    [['Passos',1],['Batimento médio',3],['Batimento em repouso',4],['Sono',5]].forEach(function(k){if(l[k[1]]!==''&&(k[1]>3||d!==hj))s[k[0]].push([d,l[k[1]]])});
+    if((l[1]||l[3]||l[5])&&!(d<ult))ult=d;
   });
+  (r.noites||[]).forEach(function(l){var o=por[numDia(l[0])];if(o){o.batSono=l[1];o.resp=l[2];o.acordado=l[3];o.fases=l[4]}});
   function lista(o){return Object.keys(o).map(function(d){return[+d,o[d]]})}
   s.Peso=lista(peso);s['Gordura corporal']=lista(gord);
   for(var k in s){s[k].sort(function(a,b){return a[0]-b[0]});if(s[k].length)fim=Math.max(fim,s[k][s[k].length-1][0])}
   // o peso pode ser digitado em qualquer dia; as médias e o aviso de atraso seguem o relógio
   var rel=Math.max.apply(null,['Passos','Sono','Batimento médio'].map(function(k){var v=s[k];return v.length?v[v.length-1][0]:-1/0}));
-  return{s:s,fim:fim,rel:isFinite(rel)?rel:fim};
+  return{por:por,ult:ult,s:s,fim:fim,rel:isFinite(rel)?rel:fim};
 }
 function recorte(v,de,ate){return v.filter(function(p){return p[0]>=de&&p[0]<=ate})}
 function telaDiario(){
@@ -1663,7 +1931,8 @@ function telaDiario(){
   var pe=s.Peso[s.Peso.length-1];
   sete('Passos',function(v){return n(v)},'média por dia');sete('Sono',horas,'média por noite');
   if(pe)cada(n(pe[1],1)+' kg','Peso','última medida',dm(pe[0]));else cada('–','Peso','sem registro','');
-  c.append(t,rp);
+  var pn=el('div');pn.id='painel';c.append(pn);painel();
+  c.append(el('h2','Últimos 7 dias com registro'),t,rp);
   if(hoje-rel>35)c.append(el('p','Passos e sono pararam há '+(hoje-rel)+' dias. Atualize com um arquivo novo do Zepp.','fora'));
   var f=el('div',undefined,'sub');f.setAttribute('role','group');f.setAttribute('aria-label','Período');
   [[30,'30 dias'],[90,'90 dias'],[365,'1 ano'],[0,'Tudo']].forEach(function(o){
@@ -1671,6 +1940,132 @@ function telaDiario(){
   c.append(f);
   MEDIDAS.forEach(function(m){if(s[m.nome].length)cartaoMedida(c,m,s[m.nome],fim)});
   imp.style.marginTop='8px';c.append(imp,el('p','Passos, sono e batimentos são medidos no pulso: servem para acompanhar a tendência, não para diagnóstico.','suave'));
+}
+// ---------- Painel do dia e da semana ----------
+var diaVisto=null,METAS_DIA={passos:8000,sono:7,treino:150};
+function metasDia(){return Object.assign({},METAS_DIA,lembrar('saude_metas')||{})}
+function diaDe(ms){var d=new Date(ms);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/DIA}
+/** Treinos dos 7 dias que terminam no dia pedido. */
+function semanaAte(x){return treinos.filter(function(t){var d=diaDe(t.inicio);return d>x-7&&d<=x}).sort(function(a,b){return b.inicio-a.inicio})}
+function minTreino(v){return v.reduce(function(a,t){return a+t.min},0)}
+function painel(){
+  var c=$('painel');if(!c)return;c.replaceChildren();
+  var hoje=numDia(hojeLocal()),x=diaVisto===null?(diario.ult===undefined?diario.rel:diario.ult):diaVisto;if(isFinite(x))cartaoDia(c,Math.min(x,hoje),hoje);
+  if(treinos.length)cartaoSemana(c,hoje);
+}
+/** O dia escolhido: sono, passos e minutos de treino, cada um contra a sua meta. */
+function cartaoDia(c,x,hoje){
+  var d=diario.por[x]||{},m=metasDia(),k=el('div',undefined,'cartao dia'),top=el('div',undefined,'diatopo'),min=minTreino(semanaAte(x));
+  var pri=Math.min.apply(null,Object.keys(diario.por).map(Number));
+  function ir(p){return function(){diaVisto=x+p;painel();var b=$('painel').querySelectorAll('.diatopo button')[p<0?0:1];if(!b.disabled)b.focus({preventScroll:true})}}
+  var a=botao('‹',ir(-1),'mini','Dia anterior'),p=botao('›',ir(1),'mini','Dia seguinte');a.disabled=!(x>pri);p.disabled=x>=hoje;
+  var q=hoje-x,tit=el('div');tit.append(el('b',q===0?(d.passos?'Hoje, até agora':'Hoje'):q===1?'Ontem':txtDia(x,{weekday:'long'}).replace(/^./,function(l){return l.toUpperCase()})),el('div',txtDia(x),'suave'));top.append(a,tit,p);k.append(top);
+  // três medidores: arco do sono, círculo dos passos e arco do treino
+  var s=svg('svg',{viewBox:'0 0 340 150',role:'img','aria-label':'Sono: '+(d.sono?horas(d.sono):'sem registro')+'. Passos: '+(d.passos?n(d.passos):'sem registro')+'. Treino em 7 dias: '+n(min)+' minutos.'},k);
+  function anel(R,ini,fim,f,cor,lado){
+    function pt(g){g=g*Math.PI/180;return(170+R*Math.cos(g)).toFixed(1)+' '+(75+R*Math.sin(g)).toFixed(1)}
+    function arco(ate,op,at){if(Math.abs(ate-ini)>=360)svg('circle',{cx:170,cy:75,r:R,fill:'none',stroke:cor,'stroke-width':9,opacity:op},s);
+      else svg('path',{d:'M'+pt(ini)+'A'+R+' '+R+' 0 '+(Math.abs(ate-ini)>180?1:0)+' '+(ate>ini?1:0)+' '+pt(ate),fill:'none',stroke:cor,'stroke-width':9,'stroke-linecap':'round',opacity:op},s)}
+    arco(fim,.2);f=Math.min(1,f||0);if(f>.01)arco(ini+(fim-ini)*f,1);
+  }
+  function txt(x,y,t,cl,cor){var e=svg('text',{x:x,y:y,'text-anchor':'middle','class':cl},s);if(cor)e.style.fill=cor;e.textContent=t}
+  anel(54,-90,270,d.passos/m.passos,'var(--g-passos)');anel(70,130,230,d.sono/m.sono,'var(--g-sono)');anel(70,50,-50,min/m.treino,'var(--g-gordura)');
+  txt(170,78,d.passos?n(d.passos):'–','v1');txt(170,96,'passos','r');
+  txt(48,72,d.sono?horas(d.sono):'–','v2');txt(48,90,'sono','r');
+  txt(292,72,treinos.length?n(min)+' min':'–','v2');txt(292,90,'treino, 7 dias','r');
+  if(!d.passos&&!d.sono&&!d.media)k.append(el('p',q===0?'O relógio de hoje só aparece depois do próximo arquivo do Zepp.':'Sem dados do relógio neste dia.','suave'));
+  else{var l=el('div',undefined,'dialinha');[['Dormiu',d.dormiu],['Acordou',d.acordou],['Batimento médio',d.media?n(d.media)+' bpm':'']].forEach(function(o){var e=el('div');e.append(el('b',o[1]||'–'),el('span',o[0]));l.append(e)});k.append(l)}
+  if(d.sono)k.append(botao('Ver o sono em detalhe →',function(){rolagem=scrollY;ver('sono');telaSono(x)}));
+  k.append(botao('Metas: '+n(m.passos)+' passos, '+horas(m.sono)+' de sono, '+n(m.treino)+' min de treino · alterar',function(){formMetas(k,m)},'discreto'));c.append(k);
+}
+function formMetas(k,m){
+  var f=el('div',undefined,'form'),i={},l=el('div',undefined,'linha');
+  [['passos','Passos por dia',m.passos],['sono','Horas de sono por noite',String(m.sono).replace('.',',')],['treino','Minutos de treino em 7 dias',m.treino]].forEach(function(o){var e=el('label',o[1]);i[o[0]]=el('input');i[o[0]].value=o[2];i[o[0]].inputMode='decimal';e.append(i[o[0]]);f.append(e)});
+  l.append(botao('Salvar',function(){
+    var v={passos:numeroBr(i.passos.value),sono:numeroBr(i.sono.value),treino:numeroBr(i.treino.value)};
+    if(!(v.passos>=500&&v.passos<=100000&&v.sono>=3&&v.sono<=14&&v.treino>=10&&v.treino<=3000)){recado('Confira as metas, por exemplo 8000, 7 e 150.');return}
+    guardar('saude_metas',v);painel();
+  },'principal'),botao('Cancelar',painel));f.append(el('p','Ficam guardadas neste aparelho. A Organização Mundial da Saúde sugere de 150 a 300 minutos por semana de atividade moderada.','suave'),l);
+  k.replaceChildren(el('h2','Metas'),f);
+}
+/** 23:30 vira -30 e 06:00 vira 360: minutos contados da meia-noite, para a noite ficar inteira. */
+function minNoite(t){var a=/^(\d\d):(\d\d)$/.exec(t||'');if(!a)return null;var m=a[1]*60+ +a[2];return m>=960?m-1440:m}
+function hmNoite(m){m=(Math.round(m)+1440)%1440;return Math.floor(m/60)+':'+dois(m%60)}
+/** A noite inteira, fase por fase: acordado em cima, profundo embaixo. */
+function linhaFases(k,d){
+  var NV={A:[0,'media'],R:[1,'peso'],L:[2,'passos'],P:[3,'sono']},f=d.fases.split(' ').map(function(x){return[x[0],+x.slice(1)]}).filter(function(x){return NV[x[0]]&&x[1]>0}),tot=f.reduce(function(a,x){return a+x[1]},0),W=340,p=66;if(!tot)return;
+  var s=svg('svg',{viewBox:'0 0 '+W+' 112',role:'img','aria-label':'Fases do sono ao longo da noite.'},k);
+  ['Acordado','REM','Leve','Profundo'].forEach(function(t,i){svg('text',{x:0,y:18+i*22,'class':'r'},s).textContent=t;svg('line',{x1:p,x2:W,y1:14+i*22,y2:14+i*22,stroke:'var(--linha)'},s)});
+  f.forEach(function(x){var w=x[1]/tot*(W-66),z=NV[x[0]];svg('rect',{x:p.toFixed(1),y:6+z[0]*22,width:Math.max(1,w).toFixed(1),height:16,rx:Math.min(3,w/2).toFixed(1),fill:'var(--g-'+z[1]+')'},s);p+=w});
+  svg('text',{x:66,y:108,'class':'r'},s).textContent=d.dormiu;svg('text',{x:W,y:108,'text-anchor':'end','class':'r'},s).textContent=d.acordou;
+}
+function telaSono(x){
+  var c=$('sono'),v=botao('← Voltar',function(){diaVisto=x;ver('diario');painel();scrollTo(0,rolagem)}),d=diario.por[x]||{},meta=metasDia().sono,noites=Object.keys(diario.por).map(Number).filter(function(k){return diario.por[k].sono}).sort(function(a,b){return a-b});v.style.width='auto';
+  c.replaceChildren(v,el('h1','Sono'));if(!noites.length){c.append(el('p','Ainda não há noites registradas.','suave'));return}
+  var k=el('div',undefined,'cartao dia'),top=el('div',undefined,'diatopo'),tit=el('div'),ant=noites.filter(function(q){return q<x}).pop(),pro=noites.filter(function(q){return q>x})[0];
+  function ir(q){return function(){telaSono(q)}}
+  var a=botao('‹',ir(ant),'mini','Noite anterior'),p=botao('›',ir(pro),'mini','Noite seguinte');a.disabled=ant===undefined;p.disabled=pro===undefined;
+  tit.append(el('b',d.sono?horas(d.sono):'Sem registro'),el('div','noite até '+txtDia(x,{weekday:'short',day:'2-digit',month:'short',year:'numeric'}),'suave'));tit.firstChild.style.fontSize='28px';top.append(a,tit,p);k.append(top);c.append(k);
+  if(d.sono){
+    // fases: o que não é profundo nem REM é sono leve
+    var f=[['Profundo',+d.profundo||0,'sono'],['Leve',Math.max(0,d.sono-(+d.profundo||0)-(+d.rem||0)),'passos'],['REM',+d.rem||0,'peso']],b=el('div',undefined,'duas'),l=el('div',undefined,'dialinha');
+    f.forEach(function(z){var i=el('i'),e=el('div'),h=el('b',z[1]?horas(z[1]):'–');i.style.cssText='flex:'+z[1]+';background:var(--g-'+z[2]+')';if(z[1])b.append(i);h.style.color='var(--g-'+z[2]+')';e.append(h,el('span',z[0]+(z[1]?' · '+Math.round(z[1]/d.sono*100)+'%':'')));l.append(e)});
+    b.style.height='18px';k.append(b,l);
+    var dif=Math.round((d.sono-meta)*60);k.append(el('p',(d.dormiu&&d.acordou?'Das '+hmNoite(minNoite(d.dormiu))+' às '+hmNoite(minNoite(d.acordou))+'. ':'')+(dif<0?'Faltaram '+(dif<=-60?horas(-dif/60):-dif+' min')+' para a sua meta de '+horas(meta)+'.':'Meta de '+horas(meta)+' cumprida.'),'suave'));
+  }
+  if(d.fases)linhaFases(k,d);
+  if(d.batSono||d.resp||d.acordado!==undefined&&d.acordado!==''){var ex=el('div',undefined,'dialinha');
+    [['Batimento dormindo',d.batSono?n(d.batSono)+' bpm':''],['Respirações por min',d.resp?n(d.resp,1):''],['Acordado',d.acordado!==''&&d.acordado!==undefined?n(d.acordado)+' min':'']].forEach(function(o){var e=el('div');e.append(el('b',o[1]||'–'),el('span',o[0]));ex.append(e)});k.append(ex)}
+  function semana(ate){var r=[];for(var i=ate-6;i<=ate;i++){var q=diario.por[i];if(q&&q.sono)r.push(Object.assign({d:i},q))}return r}
+  function media(r,g){var y=r.map(g).filter(function(z){return z!==''&&z!==null&&z!==undefined});return y.length?y.reduce(function(q,z){return q+z},0)/y.length:null}
+  var sem=semana(x),antes=semana(x-7),W=340,X=function(q){return 62+(q-x+6)*(W-84)/6};
+  function dias(s,y){for(var q=x-6;q<=x;q++){if(q===x)svg('rect',{x:X(q)-19,y:4,width:38,height:y+4,rx:8,fill:'var(--linha)',opacity:.45},s)}for(q=x-6;q<=x;q++)svg('text',{x:X(q),y:y,'text-anchor':'middle','class':'r'},s).textContent=txtDia(q,{weekday:'short'}).replace('.','')}
+  if(!sem.length)return;
+  // 1. tempo de sono, com as fases empilhadas
+  var k1=el('div',undefined,'cartao dia');k1.append(el('h2','Tempo de sono em 7 noites'));c.append(k1);
+  var hi=Math.max(meta,8,Math.ceil(Math.max.apply(null,sem.map(function(q){return q.sono})))),Y=function(h){return 132-h/hi*106},s=svg('svg',{viewBox:'0 0 '+W+' 156',role:'img','aria-label':sem.map(function(q){return txtDia(q.d,{weekday:'long'})+' '+horas(q.sono)}).join(', ')+'.'},k1);dias(s,150);
+  [0,4,8].forEach(function(h){svg('line',{x1:38,x2:W-4,y1:Y(h),y2:Y(h),stroke:'var(--linha)'},s);svg('text',{x:32,y:Y(h)+4,'text-anchor':'end','class':'r'},s).textContent=h+'h'});
+  sem.forEach(function(q){
+    var y=Y(0),pa=[[+q.profundo||0,'sono'],[Math.max(0,q.sono-(+q.profundo||0)-(+q.rem||0)),'passos'],[+q.rem||0,'peso']];
+    pa.forEach(function(z){if(!z[0])return;var h=z[0]/hi*106;y-=h;svg('rect',{x:X(q.d)-9,y:y,width:18,height:Math.max(1,h-1.5),rx:2,fill:'var(--g-'+z[1]+')'},s)});
+    svg('text',{x:X(q.d),y:16,'text-anchor':'middle','class':'r'},s).textContent=horas(q.sono);
+  });
+  svg('line',{x1:38,x2:W-4,y1:Y(meta),y2:Y(meta),stroke:'var(--texto)','stroke-width':1.2,'stroke-dasharray':'6 4',opacity:.7},s);
+  var ms=media(sem,function(q){return q.sono}),ma=media(antes,function(q){return q.sono}),dm=ma===null?0:Math.round((ms-ma)*60);
+  k1.append(el('p','Média de '+horas(ms)+' por noite'+(ma===null?'':dm?', '+(Math.abs(dm)>=60?horas(Math.abs(dm)/60):Math.abs(dm)+' min')+(dm>0?' a mais':' a menos')+' que nos 7 dias anteriores':', igual aos 7 dias anteriores')+'. A linha tracejada é a sua meta.','suave'));
+  // batimento dormindo, quando a ligação automática trouxe
+  var bn=sem.filter(function(q){return q.batSono});
+  if(bn.length>1){
+    var kb=el('div',undefined,'cartao dia'),vb=bn.map(function(q){return q.batSono}),b0=Math.min.apply(null,vb)-4,b1=Math.max.apply(null,vb)+4,Q=function(v){return 28+(b1-v)/(b1-b0)*66};kb.append(el('h2','Batimento dormindo'));c.append(kb);
+    var s3=svg('svg',{viewBox:'0 0 '+W+' 124',role:'img','aria-label':bn.map(function(q){return txtDia(q.d,{weekday:'long'})+' '+q.batSono}).join(', ')+' batimentos por minuto.'},kb);dias(s3,118);
+    bn.forEach(function(q,i){if(i&&q.d-bn[i-1].d===1)svg('line',{x1:X(bn[i-1].d),y1:Q(bn[i-1].batSono),x2:X(q.d),y2:Q(q.batSono),stroke:'var(--g-media)','stroke-width':2},s3)});
+    bn.forEach(function(q){svg('circle',{cx:X(q.d),cy:Q(q.batSono),r:4.5,fill:'var(--cartao)',stroke:'var(--g-media)','stroke-width':2.5},s3);svg('text',{x:X(q.d),y:Q(q.batSono)-10,'text-anchor':'middle','class':'r'},s3).textContent=q.batSono});
+  }
+  // 2. regularidade: de que horas a que horas
+  var r=sem.map(function(q){return{d:q.d,i:minNoite(q.dormiu),f:minNoite(q.acordou)}}).filter(function(q){return q.i!==null&&q.f!==null&&q.f>q.i});if(!r.length)return;
+  var k2=el('div',undefined,'cartao dia'),lo=Math.floor(Math.min.apply(null,r.map(function(q){return q.i}))/60)*60,hf=Math.ceil(Math.max.apply(null,r.map(function(q){return q.f}))/60)*60,Z=function(m){return 26+(m-lo)/(hf-lo)*118};k2.append(el('h2','Hora de dormir e de acordar'));c.append(k2);
+  var s2=svg('svg',{viewBox:'0 0 '+W+' 186',role:'img','aria-label':r.map(function(q){return txtDia(q.d,{weekday:'long'})+', das '+hmNoite(q.i)+' às '+hmNoite(q.f)}).join('; ')+'.'},k2);dias(s2,180);
+  [lo,Math.round((lo+hf)/120)*60,hf].forEach(function(m){svg('line',{x1:42,x2:W-4,y1:Z(m),y2:Z(m),stroke:'var(--linha)'},s2);svg('text',{x:36,y:Z(m)+4,'text-anchor':'end','class':'r'},s2).textContent=hmNoite(m)});
+  r.forEach(function(q){svg('rect',{x:X(q.d)-8,y:Z(q.i),width:16,height:Z(q.f)-Z(q.i),rx:6,fill:'var(--g-sono)'},s2);svg('text',{x:X(q.d),y:Z(q.i)-5,'text-anchor':'middle','class':'r'},s2).textContent=hmNoite(q.i);svg('text',{x:X(q.d),y:Z(q.f)+14,'text-anchor':'middle','class':'r'},s2).textContent=hmNoite(q.f)});
+  function varia(g){var y=r.map(g),q=Math.max.apply(null,y)-Math.min.apply(null,y);return{m:q,t:q>=60?horas(q/60):q+' min'}}
+  if(r.length>2){var vi=varia(function(q){return q.i}),vf=varia(function(q){return q.f});k2.append(el('p','A hora de dormir variou '+vi.t+' e a de acordar, '+vf.t+'.'+(Math.max(vi.m,vf.m)>=90?' Horários parecidos todos os dias ajudam o sono.':''),'suave'))}
+  c.append(el('p','Sono medido no pulso: serve para acompanhar a tendência, não para diagnóstico.','suave'));
+}
+/** Treinos dos últimos 7 dias: quanto foi resistência, quanto foi força, e o último treino. */
+function cartaoSemana(c,hoje){
+  var v=semanaAte(hoje),k=el('div',undefined,'cartao dia'),ult=treinos.reduce(function(a,b){return b.inicio>a.inicio?b:a}),q=[[],[],[]];
+  v.forEach(function(t){q[/WeightTraining|Crossfit|Workout|Muscula/.test(t.tipo)?1:/Yoga|Pilates/.test(t.tipo)?2:0].push(t)});
+  k.append(el('h2','Treinos nos últimos 7 dias'));
+  if(v.length){
+    var tot=minTreino(v),r=minTreino(q[0]),f=minTreino(q[1]),o=tot-r-f,barra=el('div',undefined,'duas'),leg=el('div',undefined,'dualeg');
+    k.append(el('p',v.length+(v.length>1?' treinos':' treino')+' · '+tempo(tot),'suave'));
+    [['Resistência',r,'passos'],['Força',f,'peso'],['Outros',o,'gordura']].forEach(function(z,j){
+      if(j===2&&!q[2].length)return;var i=el('i'),e=el('div');i.style.cssText='flex:'+z[1]+';background:var(--g-'+z[2]+')';if(z[1])barra.append(i);
+      var b=el('b',(tot?Math.round(z[1]/tot*100):0)+'%');b.style.color='var(--g-'+z[2]+')';e.append(b,el('span',z[0]),el('span',tempo(z[1])));leg.append(e)});
+    k.append(barra,leg);
+  }else k.append(el('p','Nenhum treino neste período.','suave'));
+  k.append(el('h3','Último treino'));var b=botao('',function(){rolConq=scrollY;abrir(ult,'diario')},'treino com'),sel=resumoConquistas(ult);
+  b.append(el('i',ICONES[ult.tipo]||'🏅'),el('b',ult.titulo||nome(ult.tipo)),el('span',[data(ult.inicio),tempo(ult.min),ult.km?n(ult.km,2)+' km':'',ritmo(ult.tipo,ult.km,ult.min)].filter(Boolean).join(' · '),'suave'));if(sel)b.append(el('span',sel,'conq'));k.append(b);c.append(k);
 }
 // ---------- Registrar peso ----------
 function botaoPeso(x){
@@ -1698,7 +2093,47 @@ function formPeso(x){
   l2.style.marginTop='12px';l2.append(sv,botao('Cancelar',function(){botaoPeso(x)}));k.append(l2);x.replaceChildren(k);pe.focus();
 }
 // ---------- Medidas do corpo ----------
-var medidas=null,medQual='Cintura';
+var medidas=null,medQual='',medVista='fita';
+// onde fica cada medida no desenho. O corpo está de frente: o lado direito da pessoa aparece à esquerda.
+// [medida, nome curto, coluna (0 esquerda, 1 direita), altura do nome, começo e fim da faixa, altura da faixa]; na dobra, só o ponto
+var CORPO={
+  fita:[['Tórax','Tórax',0,58,-35,35,100],['Braço direito','Braço dir.',0,112,-53,-40,112],['Cintura','Cintura',0,166,-28,28,148],['Antebraço direito','Antebraço dir.',0,220,-62,-49,163],['Coxa direita','Coxa dir.',0,274,-34,-4,238],['Panturrilha direita','Panturrilha dir.',0,328,-26,-9,314],
+    ['Braço esquerdo','Braço esq.',1,58,40,53,112],['Antebraço esquerdo','Antebraço esq.',1,112,49,62,163],['Abdômen','Abdômen',1,166,-29,29,168],['Quadril','Quadril',1,220,-36,36,200],['Coxa esquerda','Coxa esq.',1,274,4,34,238],['Panturrilha esquerda','Panturrilha esq.',1,328,9,26,314]],
+  dobra:[['Dobra torácica','Torácica',0,72,-20,-20,97],['Dobra axilar média','Axilar média',0,132,-31,-31,122],['Dobra abdominal','Abdominal',0,192,-10,-10,170],['Dobra da coxa','Da coxa',0,262,-19,-19,236],
+    ['Dobra tricipital','Tricipital',1,72,50,50,112],['Dobra subescapular','Subescapular',1,132,20,20,112],['Dobra suprailíaca','Suprailíaca',1,192,27,27,178]]
+};
+var ONDE={'Dobra tricipital':'Atrás do braço.','Dobra subescapular':'Nas costas, abaixo da escápula.','Dobra axilar média':'Na lateral do tórax, abaixo da axila.','Dobra torácica':'Entre a axila e o mamilo.','Dobra abdominal':'Ao lado do umbigo.','Dobra suprailíaca':'Acima do osso do quadril.','Dobra da coxa':'Na frente da coxa.'};
+/** '2026-04-15' vira 'Abr/26'. */
+function mesAno(d){return['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][+d.slice(5,7)-1]+'/'+d.slice(2,4)}
+/** Curva suave passando pelos pontos. */
+function curva(p){
+  var q=p.length,d='M'+p[0];
+  for(var i=0;i<q;i++){var a=p[(i+q-1)%q],b=p[i],c=p[(i+1)%q],e=p[(i+2)%q];d+='C'+[b[0]+(c[0]-a[0])/6,b[1]+(c[1]-a[1])/6,c[0]-(e[0]-b[0])/6,c[1]-(e[1]-b[1])/6,c[0],c[1]].map(function(v){return Math.round(v*10)/10})}
+  return d+'Z';
+}
+/** Corpo de frente, com a última medida de cada parte. escolher(medida) é chamado ao tocar. */
+function desenhaCorpo(c,serie,escolher){
+  var W=358,M=W/2,s=svg('svg',{'class':'corpo',viewBox:'0 0 '+W+' 400',role:'group','aria-label':'Partes do corpo com medida'},c);
+  var meio=[[8,46],[9,59],[22,66],[37,72],[42,84],[35,104],[33,122],[28,148],[30,168],[35,190],[36,206],[35,232],[30,262],[25,284],[27,310],[23,338],[17,364],[18,376],[23,386],[10,389],[7,376],[7,362],[9,335],[8,310],[8,284],[5,250],[2,214]];
+  var braco=[[34,72],[46,78],[52,96],[54,118],[56,134],[62,160],[66,190],[71,206],[67,222],[60,212],[57,190],[50,164],[44,138],[40,112],[34,94]];
+  function lado(p,k){return p.map(function(x){return[M+k*x[0],x[1]]})}
+  svg('ellipse',{cx:M,cy:28,rx:16,ry:21,'class':'pele'},s);
+  svg('path',{d:curva(lado(meio,1).concat(lado(meio,-1).reverse())),'class':'pele'},s);
+  [1,-1].forEach(function(k){svg('path',{d:curva(lado(braco,k)),'class':'pele'},s)});
+  CORPO[medVista].forEach(function(p){
+    var q=serie(p[0]);if(!q.length)return;
+    var x=p[2]?W-104:0,y=p[3],fita=medVista==='fita',a=M+p[4],b=M+p[5],sim=medQual===p[0],pt=p[2]?b:a;
+    var g=svg('g',{'class':'parte'+(sim?' sim':''),role:'button',tabindex:0,'data-m':p[0],'aria-pressed':sim,'aria-label':p[0]+': '+valMedida(p[0],q[0].v[p[0]])+', em '+mesAno(q[0].data)},s);
+    svg('path',{d:'M'+(p[2]?x:x+104)+' '+y+'L'+pt+' '+p[6],'class':'guia'},g);
+    if(fita)svg('path',{d:'M'+a+' '+p[6]+'Q'+(a+b)/2+' '+(p[6]+Math.min(9,(b-a)/4))+' '+b+' '+p[6],'class':'faixa'},g);
+    else svg('circle',{cx:pt,cy:p[6],r:5,'class':'ponto'},g);
+    svg('rect',{x:x+1,y:y-22,width:102,height:45,rx:12},g);
+    svg('text',{x:x+52,y:y-4,'text-anchor':'middle'},g).textContent=p[1];
+    var t=svg('text',{x:x+52,y:y+14,'text-anchor':'middle','class':'val'},g);t.textContent=valMedida(p[0],q[0].v[p[0]]);
+    svg('tspan',{'class':'ano',dx:3},t).textContent=mesAno(q[0].data);
+    g.onclick=function(){escolher(p[0])};g.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();escolher(p[0])}};
+  });
+}
 function carregarMedidas(){
   google.script.run.withSuccessHandler(function(r){medidas=montarMedidas(r);if(!$('medidas').hidden)telaMedidas()}).withFailureHandler(function(e){if(!$('medidas').hidden)$('medidas').append(el('p','Não foi possível carregar: '+e.message,'fora'))}).telaMedidas();
 }
@@ -1740,11 +2175,26 @@ function telaMedidas(){
     if(rz)c.append(el('p','Cintura ÷ quadril: '+n(rz,2)+'. Para homens, a OMS aponta risco maior a partir de 0,90; para mulheres, de 0,85.','suave'));
     if(meses>=12)c.append(el('p','A última medida com fita tem '+(meses>=24?Math.floor(meses/12)+' anos':'mais de 1 ano')+'. Vale medir de novo antes de tirar conclusões.','fora'));
   }
-  var f=el('div',undefined,'form'),lb=el('label','Ver a evolução de'),s=el('select'),g=el('div');
-  if(medidas.ordem.indexOf(medQual)<0)medQual=medidas.ordem[0];
-  medidas.ordem.forEach(function(x){s.append(new Option(x,x))});s.value=medQual;s.onchange=function(){medQual=s.value;grafico()};
-  lb.append(s);f.append(lb);f.style.margin='0 0 12px';c.append(f,g);
+  var g=el('div'),fig=el('div'),abas=el('div',undefined,'sub');abas.style.gridTemplateColumns='1fr 1fr';
+  if(medQual&&medidas.ordem.indexOf(medQual)<0)medQual='';
+  function tem(v){return CORPO[v].some(function(p){return serie(p[0]).length})}
+  if(!tem(medVista))medVista=medVista==='fita'?'dobra':'fita';
+  function escolher(x){medQual=medQual===x?'':x;figura();grafico();var fo=fig.querySelector('[data-m="'+x+'"]');if(fo)fo.focus({preventScroll:true});if(medQual)g.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+  function figura(){
+    fig.replaceChildren();
+    if(tem('fita')&&tem('dobra')){
+      abas.replaceChildren();[['fita','Fita métrica'],['dobra','Dobras da pele']].forEach(function(o){var b=botao(o[1],function(){if(medVista===o[0])return;medVista=o[0];medQual='';figura();grafico()});b.setAttribute('aria-pressed',medVista===o[0]);abas.append(b)});fig.append(abas);
+    }
+    if(tem(medVista))desenhaCorpo(fig,serie,escolher);
+    // o que é do corpo todo, ou não tem lugar no desenho
+    var noDesenho={},o=el('div',undefined,'inteiro');CORPO.fita.concat(CORPO.dobra).forEach(function(p){noDesenho[p[0]]=1});
+    medidas.ordem.forEach(function(x){if(noDesenho[x])return;var q=serie(x)[0],b=botao('',function(){escolher(x)});b.dataset.m=x;b.setAttribute('aria-pressed',medQual===x);b.append(el('span',x),el('b',valMedida(x,q.v[x])),el('span',mesAno(q.data)));o.append(b)});
+    // as medidas abrem logo abaixo de onde a pessoa tocou
+    if(noDesenho[medQual])fig.append(g);if(o.children.length)fig.append(el('h2','Corpo todo'),o);if(!noDesenho[medQual])fig.append(g);
+  }
+  c.append(el('h2','Toque em uma parte do corpo'),fig);g.style.marginTop='12px';figura();
   function grafico(){
+    if(!medQual){g.replaceChildren();return}
     var x=medQual,q=serie(x).slice().reverse(),k=el('div',undefined,'cartao graf'),pts=q.map(function(a){return{x:numDia(a.data),v:a.v[x],r:dm(a.data)+' · '+a.local}});
     k.append(el('h2',x));g.replaceChildren(k);
     // o desenho usa o período da tela Dia a dia; aqui são sempre todos os anos
@@ -1752,7 +2202,10 @@ function telaMedidas(){
     if(q.length>1){var pr=q[0],ul=q[q.length-1],d=ul.v[x]-pr.v[x];k.append(el('p','De '+dm(pr.data)+' a '+dm(ul.data)+': '+valMedida(x,pr.v[x])+' → '+valMedida(x,ul.v[x])+(Math.abs(d)<.005?', igual.':'.'),'suave'))}
     else k.append(el('p','Só há uma medida.','suave'));
     var nota=x==='Gordura (dobras)'?'Cada lugar usou uma fórmula (3 ou 7 dobras). Compare melhor dentro do mesmo lugar.':x==='Gordura (bioimpedância)'?'Costuma dar valores diferentes dos das dobras e dos da sua balança. Não compare um com o outro.':/^Coxa/.test(x)?'O ponto da coxa medido mudou entre os lugares. Compare dentro do mesmo lugar.':'';
+    if(/^(Braço|Coxa)/.test(x)&&q.some(function(a){return/não diz o lado/.test(a.obs||'')}))k.append(el('p','Em algumas avaliações o documento não diz o lado; elas foram anotadas no direito.','suave'));
+    if(ONDE[x])k.append(el('p','Onde se mede: '+ONDE[x].charAt(0).toLowerCase()+ONDE[x].slice(1),'suave'));
     if(nota)k.append(el('p',nota,'suave'));
+    if(q.length>1){var li=el('div',undefined,'medlista');q.slice().reverse().forEach(function(a){var l=el('div');l.append(el('span',dm(a.data)+' · '+a.local),el('b',valMedida(x,a.v[x])));li.append(l)});k.append(li)}
   }
   grafico();
   c.append(el('h2','Avaliações'));
@@ -1882,7 +2335,20 @@ function telaDiarioNovo(){
       lidos=d;resumoZepp(res,lidos,v);
     }).catch(function(e){res.replaceChildren(el('p','Não deu certo: '+e.message,'fora'))}).then(function(){ab.disabled=false;ab.textContent='Abrir arquivo'});
   },'principal');ab.style.marginTop='16px';
-  f.append(x,es,l,ab);c.replaceChildren(v,el('h1','Atualizar com o Zepp'),aj,f,el('p','O arquivo é aberto aqui no aparelho. A senha não é guardada.','suave'),res);
+  f.append(x,es,l,ab);var au=el('details',undefined,'cartao'),ac=el('div');au.append(el('summary','Receber do relógio sozinho'),ac);au.firstChild.style.cursor='pointer';au.ontoggle=function(){if(au.open)relogioSozinho(ac)};
+  c.replaceChildren(v,el('h1','Atualizar com o Zepp'),au,aj,f,el('p','O arquivo é aberto aqui no aparelho. A senha não é guardada.','suave'),res);
+}
+/** Passo a passo do HC Webhook, com o endereço pronto para copiar. */
+function relogioSozinho(c){
+  c.replaceChildren(el('p','Carregando…','suave'));
+  servidor('enderecoRelogio').then(function(r){
+    var ol=el('ol',undefined,'passos'),cp=botao('Copiar o endereço',function(){
+      navigator.clipboard.writeText(r.url).then(function(){recado('Endereço copiado. Cole no HC Webhook.')},function(){recado('Não consegui copiar neste aparelho.')});
+    },'principal');
+    ['Instale o app "HC Webhook" pela Play Store.','Nele, permita ler só: passos, distância, sono, frequência cardíaca, frequência em repouso e frequência respiratória.','Toque no botão abaixo e cole o endereço em Webhooks, no formato JSON.','Escolha enviar por intervalo, a cada 60 minutos, e salve.','Toque em "Sync Now" e volte aqui para conferir o recebimento.','Se parar de chegar, tire o HC Webhook da economia de bateria do celular.'].forEach(function(x){ol.append(el('li',x))});
+    c.replaceChildren(el('p',r.ultimo?'✅ Último recebimento: '+new Date(r.ultimo).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'.':'Ainda não chegou nada do relógio.'),ol,cp,el('p','Este endereço só permite gravar dados do relógio, não ler os seus. Mesmo assim, não mostre a ninguém.','suave'));
+    if(r.ultimo)c.append(botao('Atualizar as telas agora',function(){diaVisto=null;rolagem=0;carregarDiario();ver('diario')}));
+  }).catch(function(e){c.replaceChildren(el('p','Não deu certo: '+e.message,'fora'))});
 }
 function resumoZepp(res,d,v){
   function q(k){return d.filter(function(x){return x[k]!==undefined}).length}

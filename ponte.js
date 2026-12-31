@@ -3,13 +3,32 @@
 (function(){
   var CH='saude_conexao',FORMATO=/^([\w-]{20,200})\.([0-9a-f]{64})$/;
   // o que pode ser visto sem internet, com a última cópia guardada no aparelho
-  var GUARDA=['telaNome','telaTreinos','telaMusculacao','telaExames','telaImagens','telaDietas','telaDiario','telaMedidas','ultimaAtualizacao'];
+  var GUARDA=['telaNome','telaTreinos','telaMarcas','telaMusculacao','telaExames','telaImagens','telaDietas','telaDiario','telaMedidas','ultimaAtualizacao'];
   function conexao(){try{return JSON.parse(localStorage.getItem(CH))}catch(e){return null}}
   function copia(){return window.caches?caches.open('dados-saude'):Promise.reject()}
   function guardarCopia(f,v){copia().then(function(c){return c.put('copia/'+f,new Response(JSON.stringify(v)))}).catch(function(){})}
   function lerCopia(f){return copia().then(function(c){return c.match('copia/'+f)}).then(function(r){if(!r)throw 0;return r.json()})}
   var avisou=0;
+  // a planilha está com o programa de outra versão: pede para ela buscar o novo, uma vez só
+  var troca=null;
+  function atualizarServidor(){
+    if(!troca)troca=enviar('atualizarServidor',[]).then(function(r){return!!(r.ok&&r.v&&r.v.mudou)},function(){return false});
+    return troca;
+  }
   function pedir(f,args){
+    return enviar(f,args).then(function(r){
+      if(!r.s||!window.SERVIDOR||r.s===SERVIDOR||r.erro==='chave')return r;
+      return atualizarServidor().then(function(mudou){
+        // só repete leitura ou pedido recusado: repetir uma gravação que deu certo gravaria duas vezes
+        return mudou&&(r.ok?/^tela/.test(f):/não conhece/.test(r.erro))?enviar(f,args):r;
+      });
+    }).then(function(r){
+      if(r.ok){if(GUARDA.indexOf(f)>=0&&!r.copia)guardarCopia(f,r.v);return r.v}
+      if(r.erro==='chave'){ligar('A chave deste aparelho não vale mais. Aponte a câmera para um novo código.');throw new Error('a chave não vale mais.')}
+      throw new Error(r.erro||'erro na planilha.');
+    });
+  }
+  function enviar(f,args){
     var c=conexao();
     return fetch('https://script.google.com/macros/s/'+c.id+'/exec',{method:'POST',credentials:'omit',body:JSON.stringify({chave:c.chave,f:f,args:args})})
     .then(function(r){return r.json().catch(function(){throw new Error('a planilha não respondeu como esperado. Tente de novo.')})},function(){
@@ -17,12 +36,8 @@
       if(GUARDA.indexOf(f)<0)throw semNet;
       return lerCopia(f).then(function(v){
         if(Date.now()-avisou>60000&&window.recado){avisou=Date.now();recado('Sem conexão: mostrando o que ficou guardado neste aparelho.')}
-        return{ok:true,v:v};
+        return{ok:true,v:v,copia:true};
       },function(){throw semNet});
-    }).then(function(r){
-      if(r.ok){if(GUARDA.indexOf(f)>=0)guardarCopia(f,r.v);return r.v}
-      if(r.erro==='chave'){ligar('A chave deste aparelho não vale mais. Aponte a câmera para um novo código.');throw new Error('a chave não vale mais.')}
-      throw new Error(r.erro||'erro na planilha.');
     });
   }
   // a tela chama a planilha do mesmo jeito de quando morava dentro do Google

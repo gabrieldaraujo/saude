@@ -33,7 +33,7 @@
   <section id="dietaNova" hidden></section>
   <section id="diario"></section>
   <section id="diarioNovo" hidden></section>
-  <section id="medidas" hidden></section>
+  <section id="medidas" hidden></section><section id="sono" hidden></section>
   <datalist id="nomesEx"></datalist><datalist id="gruposEx"></datalist>
   <dialog id="dialogo" aria-labelledby="dialogoTitulo"></dialog>
   <div id="visor" role="dialog" aria-label="Foto" hidden></div>
@@ -47,10 +47,12 @@
       <div id="distLivre" class="linha" hidden><input id="distDe" inputmode="decimal" placeholder="De (km)" aria-label="Distância mínima em km"><input id="distAte" inputmode="decimal" placeholder="Até (km)" aria-label="Distância máxima em km"></div>
       <button id="soFotos" aria-pressed="false" hidden>📷 Só treinos com fotos</button>
     </div>
+    <button id="verConq" type="button" style="margin-top:8px">🏆 Conquistas</button>
     <div class="numeros" id="totais"></div>
     <div id="itens" aria-live="polite">Carregando…</div>
     <button id="mais" hidden>Mostrar mais</button>
   </section>
+  <section id="conquistas" hidden></section>
   <section id="detalhe" hidden>
     <button id="voltar">← Voltar</button>
     <div id="corpo"></div>
