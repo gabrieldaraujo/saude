@@ -5,4 +5,4 @@ function aplicarModo(m){
   var t=document.querySelector('meta[name=theme-color]');if(t)t.content=m==='escuro'?'#0b1120':'#f5f1ea'; // barra do alto do celular
 }
 aplicarModo();
-window.SERVIDOR='40d7bfd2b664'; // versão do programa da planilha que esta tela espera
+window.SERVIDOR='665df0af0eb9'; // versão do programa da planilha que esta tela espera

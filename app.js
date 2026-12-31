@@ -1910,14 +1910,14 @@ function montarDiario(r){
   for(var k in s){s[k].sort(function(a,b){return a[0]-b[0]});if(s[k].length)fim=Math.max(fim,s[k][s[k].length-1][0])}
   // o peso pode ser digitado em qualquer dia; as médias e o aviso de atraso seguem o relógio
   var rel=Math.max.apply(null,['Passos','Sono','Batimento médio'].map(function(k){var v=s[k];return v.length?v[v.length-1][0]:-1/0}));
-  return{por:por,ult:ult,s:s,fim:fim,rel:isFinite(rel)?rel:fim};
+  return{por:por,relogio:r.relogio||0,ult:ult,s:s,fim:fim,rel:isFinite(rel)?rel:fim};
 }
 function recorte(v,de,ate){return v.filter(function(p){return p[0]>=de&&p[0]<=ate})}
 function telaDiario(){
   var c=$('diario');c.replaceChildren(el('h1','Dia a dia'));
-  var imp=botao('Atualizar com o arquivo do Zepp',function(){rolagem=scrollY;telaDiarioNovo();ver('diarioNovo')},'principal');
+  var imp=pedeRelogio();
   var rp=el('div');botaoPeso(rp);
-  if(!isFinite(diario.fim)){c.append(el('p','Ainda não há dados. Registre o peso ou comece pelo arquivo do Zepp.','suave'),rp,imp);return}
+  if(!isFinite(diario.fim)){c.append(el('p','Ainda não há dados. Registre o peso ou ligue o relógio.','suave'),rp,imp);return}
   var fim=diario.fim,rel=diario.rel,s=diario.s,hoje=numDia(hojeLocal()),t=el('div',undefined,'numeros tres');
   function dm(x){return txtDia(x,{day:'2-digit',month:'2-digit'})}
   // média dos últimos 7 dias, com as datas que realmente têm registro
@@ -1930,7 +1930,7 @@ function telaDiario(){
   sete('Sono',horas,'média por noite');sete('Passos',function(v){return n(v)},'média por dia');sete('Batimento médio',function(v){return n(v)+' bpm'},'média por dia','Batimento');
   var pn=el('div');pn.id='painel';c.append(pn);painel();
   c.append(el('h2','Últimos 7 dias com registro'),t);
-  if(hoje-rel>35)c.append(el('p','Passos e sono pararam há '+(hoje-rel)+' dias. Atualize com um arquivo novo do Zepp.','fora'));
+  if(hoje-rel>35&&!diario.relogio)c.append(el('p','Passos e sono pararam há '+(hoje-rel)+' dias. Ligue o relógio ou use um arquivo novo do Zepp, no fim desta tela.','fora'));
   var f=el('div',undefined,'sub');f.setAttribute('role','group');f.setAttribute('aria-label','Período');
   [[30,'30 dias'],[90,'90 dias'],[365,'1 ano'],[0,'Tudo']].forEach(function(o){
     var b=botao(o[1],function(){dPeriodo=o[0];var y=scrollY;telaDiario();scrollTo(0,y)});b.setAttribute('aria-pressed',dPeriodo===o[0]);f.append(b)});
@@ -1972,7 +1972,7 @@ function cartaoDia(c,x,hoje){
   txt(170,78,d.passos?n(d.passos):'–','v1');txt(170,96,'passos','r');
   txt(48,72,d.sono?horas(d.sono):'–','v2');txt(48,90,'sono','r');
   txt(292,72,treinos.length?n(min)+' min':'–','v2');txt(292,90,'treino, 7 dias','r');
-  if(!d.passos&&!d.sono&&!d.media)k.append(el('p',q===0?'O relógio de hoje só aparece depois do próximo arquivo do Zepp.':'Sem dados do relógio neste dia.','suave'));
+  if(!d.passos&&!d.sono&&!d.media)k.append(el('p',q===0?(diario.relogio?'Os dados de hoje ainda não chegaram do relógio.':'Os dados de hoje aparecem depois de ligar o relógio ou usar um arquivo do Zepp.'):'Sem dados do relógio neste dia.','suave'));
   else{var l=el('div',undefined,'dialinha');[['Dormiu',d.dormiu],['Acordou',d.acordou],['Batimento médio',d.media?n(d.media)+' bpm':'']].forEach(function(o){var e=el('div');e.append(el('b',o[1]||'–'),el('span',o[0]));l.append(e)});k.append(l)}
   if(d.sono)k.append(botao('Ver o sono em detalhe →',function(){rolagem=scrollY;ver('sono');telaSono(x)}));
   k.append(botao('Metas: '+n(m.passos)+' passos, '+horas(m.sono)+' de sono, '+n(m.treino)+' min de treino · alterar',function(){formMetas(k,m)},'discreto'));c.append(k);
@@ -2317,7 +2317,17 @@ function diasZepp(t){
   for(var g in pesos)d(g).peso=Math.round(mediana(pesos[g])*10)/10;
   return Object.keys(por).filter(function(k){return/^\d{4}-\d\d-\d\d$/.test(k)&&k<hoje}).sort().map(function(k){return por[k]});
 }
-function telaDiarioNovo(){
+/** Fim do Dia a dia: convite para ligar o relógio, uma linha quando está tudo certo ou um aviso quando parou. */
+function pedeRelogio(){
+  function abre(auto){return function(){rolagem=scrollY;telaDiarioNovo(auto);ver('diarioNovo');scrollTo(0,0)}}
+  var c=el('div'),u=diario.relogio,l=el('div',undefined,'linha'),hoje=numDia(hojeLocal()),d=u?hoje-diaDe(u):0,falta=diario.ult===undefined?0:hoje-diario.ult;c.id='relogio';
+  if(!u){c.append(botao('⌚ Ligar o relógio',abre(true),'principal'),botao('Usar um arquivo do Zepp',abre(),'discreto'));return c}
+  var h=new Date(u).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),parou=Date.now()-u>1728e5;
+  if(!parou&&falta<=2){c.append(botao('⌚ Relógio atualizado '+(d<=0?'hoje':d===1?'ontem':'em '+txtDia(hoje-d,{day:'2-digit',month:'2-digit'}))+' às '+h,abre(true),'discreto'));return c}
+  c.append(el('p',parou?'O relógio não envia dados há '+d+' dias. Abra o HC Webhook e toque em "Sync Now".':'Os envios chegam, mas sem dados do relógio há '+falta+' dias. Abra o Zepp para ele buscar os dados do relógio.','fora'));
+  l.append(botao('Ver a ligação',abre(true)),botao('Usar um arquivo',abre()));c.append(l,el('p','O envio automático alcança só as últimas 48 horas. O arquivo do Zepp completa os dias que faltarem.','suave'));return c;
+}
+function telaDiarioNovo(auto){
   var c=$('diarioNovo'),v=botao('← Voltar',function(){ver('diario');scrollTo(0,rolagem)}),f=el('div',undefined,'form'),arq=null,lidos=null;v.style.width='auto';
   var aj=el('details',undefined,'cartao'),su=el('summary','Como pegar o arquivo no Zepp'),ol=el('ol',undefined,'passos');su.style.cursor='pointer';
   ['No Zepp: Perfil → Configurações → Segurança e privacidade das informações pessoais.','Toque em "Excluir conta e dados" e escolha só "Exportar dados". Não toque nas opções de excluir ou limpar.','Marque Atividade, Dormir, Frequência cardíaca e Composição corporal, e escolha as datas. Os batimentos vêm só dos primeiros 500 dias de cada pedido.','Abra o e-mail do Zepp, toque em "Export data", baixe o arquivo e copie a senha.'].forEach(function(x){ol.append(el('li',x))});aj.append(su,ol);
@@ -2335,7 +2345,8 @@ function telaDiarioNovo(){
     }).catch(function(e){res.replaceChildren(el('p','Não deu certo: '+e.message,'fora'))}).then(function(){ab.disabled=false;ab.textContent='Abrir arquivo'});
   },'principal');ab.style.marginTop='16px';
   f.append(x,es,l,ab);var au=el('details',undefined,'cartao'),ac=el('div');au.append(el('summary','Receber do relógio sozinho'),ac);au.firstChild.style.cursor='pointer';au.ontoggle=function(){if(au.open)relogioSozinho(ac)};
-  c.replaceChildren(v,el('h1','Atualizar com o Zepp'),au,aj,f,el('p','O arquivo é aberto aqui no aparelho. A senha não é guardada.','suave'),res);
+  c.replaceChildren(v,el('h1','Relógio e Zepp'),au,aj,f,el('p','O arquivo é aberto aqui no aparelho. A senha não é guardada.','suave'),res);
+  if(auto)au.open=true;
 }
 /** Passo a passo do HC Webhook, com o endereço pronto para copiar. */
 function relogioSozinho(c){

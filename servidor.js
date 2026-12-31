@@ -1,4 +1,4 @@
-// servidor 40d7bfd2b664
+// servidor 665df0af0eb9
 /**
  * APP SAÚDE - Parte1: sincronização do Strava e do Hevy
  * Cada pessoa usa a PRÓPRIA cópia da planilha, com as próprias chaves.
@@ -1116,7 +1116,8 @@ function telaDiario() {
     }),
     corpo: ler_('corpo').filter(comData).map(function (l) { return [dia(l), num(l[2]), num(l[4])]; }),
     // [data, batimento dormindo, respiração, minutos acordado, fases na ordem (L30 P20 R10 A3)]
-    noites: ler_('noites').map(function (l) { return [String(l[0]), num(l[1]), num(l[2]), num(l[3]), String(l[4])]; })
+    noites: ler_('noites').map(function (l) { return [String(l[0]), num(l[1]), num(l[2]), num(l[3]), String(l[4])]; }),
+    relogio: Number(props_().getProperty('RELOGIO_ULTIMO')) || 0 // último envio automático; 0 = nunca
   };
 }
 
