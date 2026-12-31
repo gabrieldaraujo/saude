@@ -1220,18 +1220,42 @@ function tipoEx(r){
   var x=semAcento(r.grupo+' '+r.exame);
   return/fezes|coprocultura|sangue oculto/.test(x)?'Fezes':/urina 24|\(24h\)/.test(x)?'Urina de 24 horas':/urina|urocultura/.test(x)?'Urina':/garganta|orofaringe/.test(x)?'Garganta':!r.grupo||r.grupo==='Outros'||r.grupo==='Culturas'?'Outros':'Sangue';
 }
-/** Análises de um tipo naquele dia, separadas por grupo. Tocar em uma abre a evolução dela. */
+/** Análises de um tipo naquele dia, separadas por grupo. Tocar em uma mostra a referência dela logo abaixo, uma por vez. */
+var anAberta='';
 function analisesEx(c,rs){
-  var gs=[];rs.forEach(function(r){if(gs.indexOf(r.grupo)<0)gs.push(r.grupo)});
+  var gs=[],todas=[];rs.forEach(function(r){if(gs.indexOf(r.grupo)<0)gs.push(r.grupo)});
   gs.forEach(function(g){
     if(gs.length>1)c.append(el('h3',g));
     rs.forEach(function(r){if(r.grupo!==g)return;
-      var b=botao('',function(){rolagem=scrollY;abrirExame(r.exame)},'analise'),v=el('span',(r.sit==='Acima'?'▲ ':r.sit==='Abaixo'?'▼ ':r.sit==='Alterado'?'! ':'')+valEx(r),foraEx(r)?'fora':'');
-      b.append(el('span',r.exame),v);if(foraEx(r))b.setAttribute('aria-label',r.exame+', '+valEx(r)+', '+r.sit.toLowerCase());c.append(b)});
+      var ch=r.data+'|'+r.exame,b=botao('',function(){anAberta=anAberta===ch?'':ch;todas.forEach(function(f){f()})},'analise'),q=el('div'),
+        v=el('span',(r.sit==='Acima'?'▲ ':r.sit==='Abaixo'?'▼ ':r.sit==='Alterado'?'! ':'')+valEx(r),foraEx(r)?'fora':'');
+      function mostra(){var a=anAberta===ch;b.setAttribute('aria-expanded',a);q.replaceChildren();if(a)referenciaEx(q,r)}
+      b.append(el('span',r.exame),v);if(foraEx(r))b.setAttribute('aria-label',r.exame+', '+valEx(r)+', '+r.sit.toLowerCase());
+      todas.push(mostra);mostra();c.append(b,q)});
   });
 }
+/** Referência do laudo, posição do resultado, o que mudou e para que serve o exame. */
+function referenciaEx(c,r0){
+  var r=comReferencia(r0),k=el('div',undefined,'refEx'),u=r.uni?' '+r.uni:'';
+  function linha(a,b,cl){var l=el('div',undefined,'serie');l.append(el('span',a),el('b',b,cl||''));k.append(l)}
+  if(temMeta(r)){
+    k.append(el('p','O laudo não dá um limite único. A meta depende do risco cardiovascular, que o médico define:','suave'));
+    ['Baixo','Intermediário','Alto','Muito alto'].forEach(function(x,i){linha('Risco '+x.toLowerCase(),'abaixo de '+METAS[r.exame][i]+u)});
+  }else if(refEx(r)){
+    regua(k,r);linha('Referência',(r.min!==''&&r.max!==''?'de ':'')+refEx(r)+u);
+    linha('Situação',r.sit==='Dentro'?'Dentro da referência':r.sit==='Acima'?'▲ Acima da referência':r.sit==='Abaixo'?'▼ Abaixo da referência':r.sit||'–',foraEx(r)?'fora':'');
+    if(r.refDe)k.append(el('p','Este laudo não traz referência; usei a do laudo de '+dataEx(r.refDe)+'.','suave'));
+  }else{
+    if(foraEx(r))linha('Situação',r.sit,'fora');
+    k.append(el('p','Não há referência registrada para este resultado.','suave'));
+  }
+  k.append(el('p',variacao(r0),'suave'));if(SOBRE[r.exame])k.append(el('p',SOBRE[r.exame]));
+  k.append(botao('Ver a evolução →',function(){rolagem=scrollY;abrirExame(r.exame)}));
+  if(/^https:\/\//.test(r0.link)){var bl=botaoLaudo('Conferir no laudo',r0.link,r0);bl.style.marginTop='8px';k.append(bl)}
+  c.append(k);
+}
 function historicoEx(c,dias){
-  c.append(el('h1','Histórico'),el('p','Toque no tipo para ver as análises, ou na data para abrir o exame inteiro.','suave'));var ano='';
+  c.append(el('h1','Histórico'),el('p','Toque no tipo para ver as análises e, em cada uma, a referência. Na data, abre o exame inteiro.','suave'));var ano='';
   dias.forEach(function(d,i){
     if(d.slice(0,4)!==ano){ano=d.slice(0,4);c.append(el('h2',ano))}
     var rs=exames.filter(function(r){return r.data===d}),k=contaEx(rs),q=el('div',undefined,'cartao coletaEx'),b=el('button',undefined,'exame'),e=el('span'),f=el('span',k.fora?k.fora+' fora':k.dentro?'Nenhum fora':'',k.fora?'fora':'suave');

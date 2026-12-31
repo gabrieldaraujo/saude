@@ -42,6 +42,7 @@ nav button[aria-current=page],.principal,#soFotos[aria-pressed=true]{background:
 .alerta{border:2px solid var(--alerta)}.alerta>b{color:var(--alerta)}.alerta p{margin:8px 0}
 .coletaEx .exame{background:none;border:0;box-shadow:none;padding:0;min-height:44px;text-align:left}.coletaEx .exame b,.coletaEx .exame b+span{display:block}
 .tiposEx{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.tiposEx button{width:auto;min-height:44px;padding:6px 14px;font-size:15px;color:var(--cor);background:var(--fundo);box-shadow:none}.tiposEx button[aria-expanded=true]{border-color:var(--cor);font-weight:600}
+.analise[aria-expanded=true]{border-bottom:0;color:var(--cor);font-weight:600}.refEx{background:var(--fundo);border-radius:14px;padding:12px 14px;margin:0 0 10px}.refEx p{margin:8px 0}.refEx svg{display:block;width:100%;max-width:300px;margin:4px auto}.refEx svg text{font-size:8px;fill:var(--suave)}.refEx .serie{gap:12px}.refEx .serie b{text-align:right}
 .coletaEx h3{margin:16px 0 2px;font-size:15px;color:var(--suave)}.tiposEx+div:not(:empty){margin-top:12px}.analise{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:44px;padding:8px 0;background:none;border:0;border-bottom:1px solid var(--linha);border-radius:0;box-shadow:none;text-align:left;font-weight:400}.analise>span:last-child{text-align:right;flex:none;max-width:55%}
 .discreto{background:none;border:0;color:var(--suave)}
 .exame{display:flex;justify-content:space-between;gap:12px;align-items:center}.exame>span:last-child{text-align:right;flex:none;font-size:14px}
