@@ -1928,7 +1928,7 @@ function telaDiario(){
   }
   function cada(v,tit,emb,quando){var d=el('div');d.append(el('span',tit),el('b',v),el('span',emb),el('span',quando));t.append(d)}
   sete('Sono',horas,'média por noite');sete('Passos',function(v){return n(v)},'média por dia');sete('Batimento médio',function(v){return n(v)+' bpm'},'média por dia','Batimento');
-  var pn=el('div');pn.id='painel';c.append(pn);painel();
+  alertaRelogio(c);var pn=el('div');pn.id='painel';c.append(pn);painel();
   c.append(el('h2','Últimos 7 dias com registro'),t);
   if(hoje-rel>35&&!diario.relogio)c.append(el('p','Passos e sono pararam há '+(hoje-rel)+' dias. Ligue o relógio ou use um arquivo novo do Zepp, no fim desta tela.','fora'));
   var f=el('div',undefined,'sub');f.setAttribute('role','group');f.setAttribute('aria-label','Período');
@@ -2317,15 +2317,27 @@ function diasZepp(t){
   for(var g in pesos)d(g).peso=Math.round(mediana(pesos[g])*10)/10;
   return Object.keys(por).filter(function(k){return/^\d{4}-\d\d-\d\d$/.test(k)&&k<hoje}).sort().map(function(k){return por[k]});
 }
-/** Fim do Dia a dia: convite para ligar o relógio, uma linha quando está tudo certo ou um aviso quando parou. */
+/** O relógio já esteve ligado e está há mais de 2 dias sem enviar ou sem trazer dados? */
+function relogioParado(){
+  var u=diario.relogio,hoje=numDia(hojeLocal()),falta=diario.ult===undefined?0:hoje-diario.ult;if(!u)return null;
+  if(Date.now()-u>1728e5)return['Relógio sem enviar dados há '+(hoje-diaDe(u))+' dias','Abra o HC Webhook e toque em "Sync Now".'];
+  return falta>2?['Sem dados do relógio há '+falta+' dias','Os envios chegam, mas vazios. Abra o Zepp para ele buscar os dados do relógio.']:null;
+}
+function abreRelogio(auto){return function(){rolagem=scrollY;telaDiarioNovo(auto);ver('diarioNovo');scrollTo(0,0)}}
+/** Aviso no alto do Dia a dia. Some sozinho quando os dados voltam; pode ser ocultado até o dia seguinte. */
+function alertaRelogio(c){
+  var p=relogioParado();if(!p||lembrar('saude_relogio_oculto')===hojeLocal())return;
+  var k=el('div',undefined,'cartao alerta'),l=el('div',undefined,'linha');k.id='alertaRelogio';k.setAttribute('role','status');
+  l.append(botao('Ver a ligação',abreRelogio(true)),botao('Usar um arquivo',abreRelogio()));
+  k.append(el('b','⌚ '+p[0]),el('p',p[1]),l,el('p','O envio automático alcança só as últimas 48 horas. O arquivo do Zepp completa os dias que faltarem.','suave'),
+    botao('Ocultar por hoje',function(){guardar('saude_relogio_oculto',hojeLocal());k.remove()},'discreto'));c.append(k);
+}
+/** Fim do Dia a dia: convite para ligar o relógio ou uma linha com o último envio. */
 function pedeRelogio(){
-  function abre(auto){return function(){rolagem=scrollY;telaDiarioNovo(auto);ver('diarioNovo');scrollTo(0,0)}}
-  var c=el('div'),u=diario.relogio,l=el('div',undefined,'linha'),hoje=numDia(hojeLocal()),d=u?hoje-diaDe(u):0,falta=diario.ult===undefined?0:hoje-diario.ult;c.id='relogio';
-  if(!u){c.append(botao('⌚ Ligar o relógio',abre(true),'principal'),botao('Usar um arquivo do Zepp',abre(),'discreto'));return c}
-  var h=new Date(u).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),parou=Date.now()-u>1728e5;
-  if(!parou&&falta<=2){c.append(botao('⌚ Relógio atualizado '+(d<=0?'hoje':d===1?'ontem':'em '+txtDia(hoje-d,{day:'2-digit',month:'2-digit'}))+' às '+h,abre(true),'discreto'));return c}
-  c.append(el('p',parou?'O relógio não envia dados há '+d+' dias. Abra o HC Webhook e toque em "Sync Now".':'Os envios chegam, mas sem dados do relógio há '+falta+' dias. Abra o Zepp para ele buscar os dados do relógio.','fora'));
-  l.append(botao('Ver a ligação',abre(true)),botao('Usar um arquivo',abre()));c.append(l,el('p','O envio automático alcança só as últimas 48 horas. O arquivo do Zepp completa os dias que faltarem.','suave'));return c;
+  var c=el('div'),u=diario.relogio,d=u?numDia(hojeLocal())-diaDe(u):0;c.id='relogio';
+  if(!u)c.append(botao('⌚ Ligar o relógio',abreRelogio(true),'principal'),botao('Usar um arquivo do Zepp',abreRelogio(),'discreto'));
+  else c.append(botao((relogioParado()?'⚠️ Último envio do relógio: ':'⌚ Relógio atualizado ')+(d<=0?'hoje':d===1?'ontem':'em '+txtDia(numDia(hojeLocal())-d,{day:'2-digit',month:'2-digit'}))+' às '+new Date(u).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),abreRelogio(true),'discreto'));
+  return c;
 }
 function telaDiarioNovo(auto){
   var c=$('diarioNovo'),v=botao('← Voltar',function(){ver('diario');scrollTo(0,rolagem)}),f=el('div',undefined,'form'),arq=null,lidos=null;v.style.width='auto';
