@@ -1214,12 +1214,18 @@ function folhaPdf(d,i,id){
     return p.render({canvasContext:k.getContext('2d'),viewport:v}).promise.then(function(){return k.toDataURL('image/jpeg',.88)});
   })}};
 }
+/** De que material foi cada resultado do dia: sangue, urina, urina de 24 horas, fezes ou garganta. */
+function tiposEx(rs){
+  var t={};rs.forEach(function(r){var x=semAcento(r.grupo+' '+r.exame);
+    t[/fezes|coprocultura|sangue oculto/.test(x)?'Fezes':/urina 24|\(24h\)/.test(x)?'Urina de 24 horas':/urina|urocultura/.test(x)?'Urina':/garganta|orofaringe/.test(x)?'Garganta':r.grupo==='Outros'||r.grupo==='Culturas'||!r.grupo?'Outros':'Sangue']=1});
+  return['Sangue','Urina','Urina de 24 horas','Fezes','Garganta','Outros'].filter(function(x){return t[x]}).join(' · ');
+}
 function historicoEx(c,dias){
   c.append(el('h1','Histórico'));var ano='';
   dias.forEach(function(d,i){
     if(d.slice(0,4)!==ano){ano=d.slice(0,4);c.append(el('h2',ano))}
     var rs=exames.filter(function(r){return r.data===d}),k=contaEx(rs),b=el('button',undefined,'treino exame'),e=el('span'),f=el('span',k.fora?k.fora+' fora':k.dentro?'Nenhum fora':'',k.fora?'fora':'suave');
-    e.append(el('b',dataEx(d)+(i?'':' (último)')),el('span',rs.length+(rs.length===1?' resultado':' resultados'),'suave'));b.append(e,f);
+    e.append(el('b',dataEx(d)+(i?'':' (último)')),el('span',tiposEx(rs),'tipoEx'),el('span',rs.length+(rs.length===1?' resultado':' resultados'),'suave'));b.append(e,f);
     b.onclick=function(){exData=d;telaExames();scrollTo(0,0)};c.append(b);
   });
 }

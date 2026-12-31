@@ -40,6 +40,7 @@ nav button[aria-current=page],.principal,#soFotos[aria-pressed=true]{background:
 .campos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.campos label,.rot{font-size:13px;color:var(--suave)}.campos input{padding:8px 4px;text-align:center}
 #recado{position:sticky;top:0;z-index:6;background:var(--barra);border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .alerta{border:2px solid var(--alerta)}.alerta>b{color:var(--alerta)}.alerta p{margin:8px 0}
+.tipoEx{display:block;color:var(--cor);margin-top:2px}
 .discreto{background:none;border:0;color:var(--suave)}
 .exame{display:flex;justify-content:space-between;gap:12px;align-items:center}.exame>span:last-child{text-align:right;flex:none;font-size:14px}
 .fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.fotos button{padding:0;aspect-ratio:1;overflow:hidden;font-size:13px;color:var(--suave)}.fotos img{display:block;width:100%;height:100%;object-fit:cover}
