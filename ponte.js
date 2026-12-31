@@ -35,6 +35,7 @@
       var semNet=new Error(navigator.onLine===false?'sem internet.':'não consegui falar com a planilha.');
       if(GUARDA.indexOf(f)<0)throw semNet;
       return lerCopia(f).then(function(v){
+        window.copiaEm=Date.now(); // quem pediu para atualizar precisa saber que veio a cópia
         if(Date.now()-avisou>60000&&window.recado){avisou=Date.now();recado('Sem conexão: mostrando o que ficou guardado neste aparelho.')}
         return{ok:true,v:v,copia:true};
       },function(){throw semNet});

@@ -1,4 +1,4 @@
-// servidor 665df0af0eb9
+// servidor dc591a7115eb
 /**
  * APP SAÚDE - Parte1: sincronização do Strava e do Hevy
  * Cada pessoa usa a PRÓPRIA cópia da planilha, com as próprias chaves.
@@ -955,6 +955,10 @@ function telaPasta(pasta) {
 function telaLaudo(id) {
   // só abre arquivos que estão nas abas Exames, Imagens e Dietas
   if (!id || !ler_('imagens').some(function (l) { return idDrive_(l[7]) === id; }) && !ler_('exames').some(function (l) { return idDrive_(l[9]) === id; }) && !linkDeDieta_(id)) throw new Error('Laudo não encontrado.');
+  return baixarPdf_(id);
+}
+
+function baixarPdf_(id) {
   if (typeof Drive === 'undefined') throw new Error('Falta ligar o serviço Drive API.');
   var f = Drive.Files.get(id, { fields: 'size,mimeType' });
   if (f.mimeType !== 'application/pdf') throw new Error('O laudo não é um PDF.');
@@ -1054,6 +1058,34 @@ function salvarImagem(l) {
       textoCel_(l.sit || ''), textoCel_(l.nome || ''), textoCel_(l.link || ''), '', '']]);
     return { novos: 1, repetidos: 0 };
   });
+}
+
+// ---------- Arquivos novos na pasta do Drive ----------
+
+/**
+ * PDFs postos na pasta de exames (ou de dietas) que ainda não estão na planilha.
+ * Só valem os que chegaram a partir de uma semana antes do primeiro uso: o acervo antigo já foi tratado à parte.
+ */
+function arquivosNovos(tipo) {
+  if (tipo !== 'exames' && tipo !== 'dietas') throw new Error('Pasta desconhecida.');
+  if (typeof Drive === 'undefined') throw new Error('Falta ligar o serviço Drive API.');
+  var desde = props_().getProperty('ARQUIVOS_DESDE');
+  if (!desde) { desde = new Date(Date.now() - 7 * 86400000).toISOString(); props_().setProperty('ARQUIVOS_DESDE', desde); }
+  var tem = {}, achados = [], fila = [tipo === 'dietas' ? DIETAS_PASTA : EXAMES_PASTA], vistas = {};
+  (tipo === 'dietas' ? [['dietas', 11]] : [['exames', 9], ['imagens', 7]]).forEach(function (o) { ler_(o[0]).forEach(function (l) { tem[idDrive_(l[o[1]])] = true; }); });
+  while (fila.length) {
+    var lote = fila.splice(0, 20), onde = lote.map(function (id) { vistas[id] = true; return "'" + id + "' in parents"; }).join(' or ');
+    listarDrive_('(' + onde + ") and trashed = false and (mimeType = '" + PASTA_TIPO + "' or (mimeType = 'application/pdf' and createdTime > '" + desde + "'))").forEach(function (f) {
+      if (f.mimeType === PASTA_TIPO) { if (!vistas[f.id]) fila.push(f.id); } else if (!tem[f.id]) achados.push({ id: f.id, nome: f.name });
+    });
+  }
+  return achados.sort(function (a, b) { return a.nome < b.nome ? 1 : -1; }).slice(0, 20);
+}
+
+/** Abre um PDF da lista acima, e só dela. */
+function abrirArquivoNovo(p) {
+  if (!p || !arquivosNovos(p.tipo).some(function (f) { return f.id === p.id; })) throw new Error('Este arquivo não está mais entre os novos.');
+  return baixarPdf_(p.id);
 }
 
 /**
@@ -1210,7 +1242,7 @@ var APP_VIVO = 'Servidor do app Saúde.';
 /** Só o que está nesta lista pode ser pedido pelo app. */
 function pedidosApp_() {
   return {
-    telaNome: telaNome, telaTreinos: telaTreinos, telaMarcas: telaMarcas, telaDetalhe: telaDetalhe, telaCurvas: telaCurvas, enderecoRelogio: enderecoRelogio, salvarFcTeto: salvarFcTeto, telaMusculacao: telaMusculacao, telaExames: telaExames,
+    telaNome: telaNome, telaTreinos: telaTreinos, telaMarcas: telaMarcas, telaDetalhe: telaDetalhe, telaCurvas: telaCurvas, enderecoRelogio: enderecoRelogio, arquivosNovos: arquivosNovos, abrirArquivoNovo: abrirArquivoNovo, salvarFcTeto: salvarFcTeto, telaMusculacao: telaMusculacao, telaExames: telaExames,
     telaFotos: telaFotos, telaFoto: telaFoto, telaImagens: telaImagens, telaPasta: telaPasta, telaLaudo: telaLaudo,
     telaDietas: telaDietas, telaDiario: telaDiario, telaMedidas: telaMedidas,
     atualizarPeloApp: atualizarPeloApp, ultimaAtualizacao: ultimaAtualizacao, salvarTitulo: salvarTitulo, descartarFotos: descartarFotos,
@@ -1419,5 +1451,5 @@ function salvarNoites_(novas) {
   gravar_('noites', Object.keys(por).sort().reverse().map(function (k) { return por[k]; }), -1);
 }
 
-return { onOpen: onOpen, configurarHevy: configurarHevy, configurarStrava: configurarStrava, autorizarStrava: autorizarStrava, retornoStrava: retornoStrava, sincronizarAgora: sincronizarAgora, sincronizarDiario: sincronizarDiario, ligarAtualizacaoDiaria: ligarAtualizacaoDiaria, atualizarPeloApp: atualizarPeloApp, ultimaAtualizacao: ultimaAtualizacao, salvarTitulo: salvarTitulo, doGet: doGet, telaNome: telaNome, telaTreinos: telaTreinos, telaDetalhe: telaDetalhe, telaMarcas: telaMarcas, telaCurvas: telaCurvas, salvarFcTeto: salvarFcTeto, importarProgramas: importarProgramas, telaMusculacao: telaMusculacao, salvarTreino: salvarTreino, excluirTreinoApp: excluirTreinoApp, salvarPrograma: salvarPrograma, telaExames: telaExames, salvarExame: salvarExame, procurarFotos: procurarFotos, continuarFotos: continuarFotos, telaFotos: telaFotos, telaFoto: telaFoto, descartarFotos: descartarFotos, telaImagens: telaImagens, telaPasta: telaPasta, telaLaudo: telaLaudo, lerFolha: lerFolha, guardarLaudo: guardarLaudo, salvarLaudo: salvarLaudo, salvarImagem: salvarImagem, telaDietas: telaDietas, salvarDieta: salvarDieta, telaDiario: telaDiario, salvarDiario: salvarDiario, salvarPeso: salvarPeso, telaMedidas: telaMedidas, doPost: doPost, ligarCelular: ligarCelular, trocarChaveApp: trocarChaveApp, enderecoRelogio: enderecoRelogio };
+return { onOpen: onOpen, configurarHevy: configurarHevy, configurarStrava: configurarStrava, autorizarStrava: autorizarStrava, retornoStrava: retornoStrava, sincronizarAgora: sincronizarAgora, sincronizarDiario: sincronizarDiario, ligarAtualizacaoDiaria: ligarAtualizacaoDiaria, atualizarPeloApp: atualizarPeloApp, ultimaAtualizacao: ultimaAtualizacao, salvarTitulo: salvarTitulo, doGet: doGet, telaNome: telaNome, telaTreinos: telaTreinos, telaDetalhe: telaDetalhe, telaMarcas: telaMarcas, telaCurvas: telaCurvas, salvarFcTeto: salvarFcTeto, importarProgramas: importarProgramas, telaMusculacao: telaMusculacao, salvarTreino: salvarTreino, excluirTreinoApp: excluirTreinoApp, salvarPrograma: salvarPrograma, telaExames: telaExames, salvarExame: salvarExame, procurarFotos: procurarFotos, continuarFotos: continuarFotos, telaFotos: telaFotos, telaFoto: telaFoto, descartarFotos: descartarFotos, telaImagens: telaImagens, telaPasta: telaPasta, telaLaudo: telaLaudo, lerFolha: lerFolha, guardarLaudo: guardarLaudo, salvarLaudo: salvarLaudo, salvarImagem: salvarImagem, arquivosNovos: arquivosNovos, abrirArquivoNovo: abrirArquivoNovo, telaDietas: telaDietas, salvarDieta: salvarDieta, telaDiario: telaDiario, salvarDiario: salvarDiario, salvarPeso: salvarPeso, telaMedidas: telaMedidas, doPost: doPost, ligarCelular: ligarCelular, trocarChaveApp: trocarChaveApp, enderecoRelogio: enderecoRelogio };
 // fim

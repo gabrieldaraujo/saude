@@ -486,20 +486,60 @@ $('modo').onclick=function(){
   aplicarModo(m);botaoModo();
 };
 botaoModo();
-// ---------- Atualizar os treinos ----------
-var sincEm=0;
+// ---------- Atualizar: um botão para cada aba ----------
+var sincEm=0,abaVista='diario',buscando={},novosArq={exames:[],dietas:[]};
+var SINC={lista:'Atualizar treinos',exames:'Atualizar exames médicos',dietas:'Atualizar dietas',diario:'Atualizar dia a dia'}; // a musculação não tem o que buscar
+function quandoSinc(){
+  if(abaVista==='lista'){
+    if(!sincEm)return'';
+    var d=new Date(sincEm),h=new Date(),o=new Date(h.getFullYear(),h.getMonth(),h.getDate()-1),dia=d.toDateString();
+    return'Última atualização:\n'+(dia===h.toDateString()?'hoje':dia===o.toDateString()?'ontem':'em '+d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}))+' às '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  }
+  function br(x){return x.slice(8)+'/'+x.slice(5,7)+'/'+x.slice(0,4)}
+  if(abaVista==='exames'){var u=(exames||[]).map(function(e){return e.data}).sort().pop();return u?'Último exame:\n'+br(u):''}
+  if(abaVista==='dietas')return dietas&&dietas.length?'Plano mais recente:\n'+br(dietas[0].data):'';
+  return diario&&isFinite(diario.rel)?'Dados do relógio até:\n'+txtDia(diario.ult===undefined?diario.rel:diario.ult,{day:'2-digit',month:'2-digit',year:'numeric'}):'';
+}
 function mostraSinc(){
-  if(!sincEm){$('sincQuando').textContent='';return}
-  var d=new Date(sincEm),h=new Date(),o=new Date(h.getFullYear(),h.getMonth(),h.getDate()-1),dia=d.toDateString();
-  $('sincQuando').textContent='Última atualização:\n'+(dia===h.toDateString()?'hoje':dia===o.toDateString()?'ontem':'em '+d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}))+' às '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  var b=$('sincBotao');$('sinc').hidden=!SINC[abaVista];if(SINC[abaVista]){$('sincQuando').textContent=quandoSinc();b.disabled=!!buscando[abaVista];b.textContent=b.disabled?'Buscando…':'🔄 '+SINC[abaVista]}
+  mostraNovos();
 }
 $('sincBotao').onclick=function(){
-  var b=this;b.disabled=true;b.textContent='Buscando…';
-  function fim(){b.disabled=false;b.textContent='🔄 Atualizar treinos'}
-  google.script.run.withSuccessHandler(function(r){
-    fim();sincEm=r.quando;mostraSinc();recado(r.novos?r.novos+(r.novos>1?' treinos novos.':' treino novo.'):'Nenhum treino novo. Se acabou de treinar, confira se já apareceu no Strava.');carregarLista();carregarMusc();
-  }).withFailureHandler(function(e){fim();recado('Não atualizou: '+e.message,true);setTimeout(function(){recado('')},12000)}).atualizarPeloApp();
+  var a=abaVista,ini=Date.now();buscando[a]=true;mostraSinc();
+  function fim(t){buscando[a]=false;mostraSinc();if(t)recado(t)}
+  function erro(e){fim();recado('Não atualizou: '+e.message,true);setTimeout(function(){recado('')},12000)}
+  function semCopia(t){fim(window.copiaEm>=ini?'':t)}
+  if(a==='lista')servidor('atualizarPeloApp').then(function(r){
+    sincEm=r.quando;fim(r.novos?r.novos+(r.novos>1?' treinos novos.':' treino novo.'):'Nenhum treino novo. Se acabou de treinar, confira se já apareceu no Strava.');carregarLista();carregarMusc();
+  }).catch(erro);
+  else if(a==='diario')carregarDiario(function(){semCopia('Dia a dia atualizado.')},erro);
+  else servidor('arquivosNovos',a).then(function(l){
+    var oc=lembrar('saude_arq_ocultos')||[];novosArq[a]=l.filter(function(f){return oc.indexOf(f.id)<0});var q=novosArq[a].length;
+    (a==='exames'?carregarExames:carregarDietas)(function(){semCopia((a==='exames'?'Exames atualizados. ':'Dietas atualizadas. ')+(q?q+(q>1?' arquivos novos':' arquivo novo')+' na pasta do Drive.':'Nenhum arquivo novo na pasta do Drive.'))},erro);
+  }).catch(erro);
 };
+/** PDFs que chegaram à pasta do Drive e ainda não foram importados. */
+function mostraNovos(){
+  var a=abaVista,l=novosArq[a]||[],c=$('novosArq');c.hidden=!l.length;c.replaceChildren();if(!l.length)return;
+  var k=el('div',undefined,'cartao');k.append(el('h2',l.length>1?'Arquivos novos na pasta':'Arquivo novo na pasta'));
+  l.forEach(function(f){
+    var d=el('div',undefined,'linha'),b=botao('Importar',function(){
+      b.disabled=true;b.textContent='Abrindo…';
+      servidor('abrirArquivoNovo',{tipo:a,id:f.id}).then(function(t){
+        var x=atob(t),u=new Uint8Array(x.length);for(var i=0;i<x.length;i++)u[i]=x.charCodeAt(i);
+        // o arquivo já está no Drive: ao salvar, usa este mesmo, sem criar cópia
+        var q=new File([u],f.nome,{type:'application/pdf'});q.drive={fixo:true,id:f.id,nome:f.nome,link:'https://drive.google.com/file/d/'+f.id+'/view'};
+        if(abaVista!==a||$('sinc').hidden)return;rolagem=scrollY;
+        if(a==='exames'){if(!imp||imp.passo!=='conferir'){impNovo();telaImportar();ver('exameNovo');receber([q])}else perguntar('Trocar a importação em andamento?','Há um laudo lido e ainda não salvo.','Trocar',function(){impNovo();telaImportar();ver('exameNovo');receber([q])},true)}
+        else{if(!nd)ndNova();telaNovaDieta();ver('dietaNova');receberDieta([q])}
+      }).catch(function(e){recado('Não abriu: '+e.message)}).then(function(){b.disabled=false;b.textContent='Importar'});
+    },'principal','Importar '+f.nome);
+    d.append(b,botao('Ignorar',function(){guardar('saude_arq_ocultos',(lembrar('saude_arq_ocultos')||[]).concat(f.id).slice(-200));tiraNovo(f.id)},'','Ignorar '+f.nome));
+    var p=el('p',f.nome);p.style.overflowWrap='anywhere';k.append(p,d);
+  });
+  c.append(k);
+}
+function tiraNovo(id){for(var a in novosArq)novosArq[a]=novosArq[a].filter(function(f){return f.id!==id});mostraNovos()}
 // ---------- Boas-vindas ----------
 var dono=lembrar('saude_nome')||'';
 function boasVindas(){
@@ -512,7 +552,7 @@ function boasVindas(){
 }
 function ver(id){
   ['lista','detalhe','conquistas','musc','treino','editor','biblioteca','exames','exame','exameNovo','dietas','dieta','dietaNova','diario','diarioNovo','medidas','sono'].forEach(function(s){$(s).hidden=s!==id});
-  var abas={lista:'abaLista',musc:'abaMusc',exames:'abaExames',dietas:'abaDietas',diario:'abaDiario'};$('ola').hidden=$('abas').hidden=$('sinc').hidden=!abas[id];
+  var abas={lista:'abaLista',musc:'abaMusc',exames:'abaExames',dietas:'abaDietas',diario:'abaDiario'};$('ola').hidden=$('abas').hidden=$('sinc').hidden=!abas[id];$('novosArq').hidden=true;if(abas[id]){abaVista=id;mostraSinc()}
   for(var a in abas)if(a===id)$(abas[a]).setAttribute('aria-current','page');else $(abas[a]).removeAttribute('aria-current');
   scrollTo(0,0);
 }
@@ -952,14 +992,14 @@ function temMeta(r){return!!METAS[r.exame]&&r.uni==='mg/dL'&&typeof r.res==='num
 function foraEx(r){return r.sit==='Acima'||r.sit==='Abaixo'||r.sit==='Alterado'}
 function sitEx(r){return el('span',r.sit==='Acima'?'▲ Acima':r.sit==='Abaixo'?'▼ Abaixo':r.sit==='Alterado'?'! Alterado':r.sit==='Dentro'?'Dentro':temMeta(r)?'Meta conforme o risco':r.sit||'',foraEx(r)?'fora':'suave')}
 function semAcento(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
-function carregarExames(depois){
+function carregarExames(depois,falhou){
   if(!exames)$('exames').textContent='Carregando…';
   google.script.run.withSuccessHandler(function(r){
     exames=r;$('nomesEx').replaceChildren();$('gruposEx').replaceChildren();var v={},g={};
     r.forEach(function(x){if(!v[x.exame]){v[x.exame]=1;$('nomesEx').append(new Option(x.exame))}if(!g[x.grupo]){g[x.grupo]=1;$('gruposEx').append(new Option(x.grupo))}});
-    telaExames();if(depois)depois();
-    google.script.run.withSuccessHandler(function(x){imagens=x;if(!$('exames').hidden&&(exVista==='ultimo'||exVista==='img')){var y=scrollY;telaExames();scrollTo(0,y)}}).withFailureHandler(function(e){recado('Os exames de imagem não carregaram: '+e.message)}).telaImagens();
-  }).withFailureHandler(function(e){if(!exames)$('exames').textContent='Não foi possível carregar: '+e.message;else recado('Não foi possível atualizar os exames: '+e.message)}).telaExames();
+    telaExames();mostraSinc();if(depois)depois();
+    google.script.run.withSuccessHandler(function(x){imagens=x;mostraSinc();if(!$('exames').hidden&&(exVista==='ultimo'||exVista==='img')){var y=scrollY;telaExames();scrollTo(0,y)}}).withFailureHandler(function(e){recado('Os exames de imagem não carregaram: '+e.message)}).telaImagens();
+  }).withFailureHandler(function(e){if(!exames)$('exames').textContent='Não foi possível carregar: '+e.message;else if(!falhou)recado('Não foi possível atualizar os exames: '+e.message);if(falhou)falhou(e)}).telaExames();
 }
 var exVista='ultimo',exData='',MENOS='\u2212';
 function sinal(v,c){return(v>0?'+':v<0?MENOS:'')+n(Math.abs(v),c)}
@@ -1636,7 +1676,7 @@ function receber(fs){
   var pdf=fs.filter(function(f){return f.type==='application/pdf'||/\.pdf$/i.test(f.name)})[0];
   if(pdf){
     if(pdf.size>20*1048576){mensagem('O arquivo passa de 20 MB.');return}
-    lerArquivo(pdf,'readAsDataURL').then(function(u){impNovo();imp.pdf={b64:u.split(',')[1],nome:pdf.name};if(lembrar('saude_sexo'))lerImportado();else{telaImportar();mensagem('Escolha primeiro se a referência é de homem ou de mulher e selecione o arquivo de novo.')}}).catch(function(e){recado('Não deu certo: '+e.message)});
+    lerArquivo(pdf,'readAsDataURL').then(function(u){impNovo();imp.pdf={b64:u.split(',')[1],nome:pdf.name};imp.arq=pdf.drive||null;if(lembrar('saude_sexo'))lerImportado();else{telaImportar();mensagem('Escolha primeiro se a referência é de homem ou de mulher e selecione o arquivo de novo.')}}).catch(function(e){recado('Não deu certo: '+e.message)});
     return;
   }
   if(imp.fotos.length+fs.length>FOLHAS_MAX){mensagem('São até '+FOLHAS_MAX+' folhas por laudo.');return}
@@ -1699,10 +1739,10 @@ function salvarImportado(b){
   b.disabled=true;recado('Guardando o laudo no Drive…',true);
   var nomeArq=imp.pdf?imp.pdf.nome:lab?'Laudo por foto':[imp.img.exame,imp.img.regiao].filter(Boolean).join(' ');
   // se a gravação falhar depois do arquivo, tentar de novo aproveita o que já foi guardado
-  (imp.arq&&imp.arq.data===imp.data?Promise.resolve(imp.arq):(imp.pdf?Promise.resolve(imp.pdf.b64):pdfDeFotos(imp.fotos)).then(function(x){return servidor('guardarLaudo',{data:l.data,nome:nomeArq,b64:x})}).then(function(a){a.data=l.data;return imp.arq=a}))
+  (imp.arq&&(imp.arq.fixo||imp.arq.data===imp.data)?Promise.resolve(imp.arq):(imp.pdf?Promise.resolve(imp.pdf.b64):pdfDeFotos(imp.fotos)).then(function(x){return servidor('guardarLaudo',{data:l.data,nome:nomeArq,b64:x})}).then(function(a){a.data=l.data;return imp.arq=a}))
   .then(function(a){l.nome=a.nome;l.link=a.link;recado('Salvando…',true);return servidor(lab?'salvarLaudo':'salvarImagem',l)})
   .then(function(r){
-    var visto=vez===vezImp&&impVisivel();if(vez===vezImp)imp=null;
+    tiraNovo((String(l.link).match(/[-\w]{25,}/)||[''])[0]);var visto=vez===vezImp&&impVisivel();if(vez===vezImp)imp=null;
     recado(r.novos?'Salvo: '+(lab?r.novos+(r.novos>1?' resultados':' resultado'):'exame de imagem')+(r.repetidos?' ('+r.repetidos+' já existia'+(r.repetidos>1?'m':'')+')':'')+'.':'Já estava tudo no seu histórico.');
     if(visto){exVista=lab?'hist':'img';exData=lab?l.data:'';ver('exames')}carregarExames();
   }).catch(function(e){b.disabled=false;recado('Não foi salvo: '+(e.message||e)+' Pode tentar de novo.',true)});
@@ -1711,9 +1751,9 @@ $('abaExames').onclick=function(){ver('exames');carregarExames()};
 
 // ---------- Dietas ----------
 var dietas=null,nd=null;
-function carregarDietas(){
+function carregarDietas(depois,falhou){
   if(!dietas)$('dietas').replaceChildren(el('p','Carregando…','suave'));
-  google.script.run.withSuccessHandler(function(d){dietas=d;if(!$('dietas').hidden)telaDietas()}).withFailureHandler(function(e){if(!dietas)$('dietas').replaceChildren(el('p','Não foi possível carregar: '+e.message,'fora'))}).telaDietas();
+  google.script.run.withSuccessHandler(function(d){dietas=d;if(!$('dietas').hidden)telaDietas();mostraSinc();if(depois)depois()}).withFailureHandler(function(e){if(!dietas)$('dietas').replaceChildren(el('p','Não foi possível carregar: '+e.message,'fora'));if(falhou)falhou(e)}).telaDietas();
 }
 function telaDietas(){
   var c=$('dietas');c.replaceChildren();
@@ -1819,7 +1859,7 @@ function receberDieta(fs,trocar){
     Promise.all([lerPdf(),lerArquivo(pdf,'readAsDataURL')]).then(function(x){
       var t=atob(x[1].split(',')[1]),b=new Uint8Array(t.length);for(var i=0;i<t.length;i++)b[i]=t.charCodeAt(i);
       return x[0].getDocument({data:b,isEvalSupported:false}).promise.then(function(d){return linhasPdf(d).then(function(ls){
-        var r=lerDieta(ls);eu.pdf={b64:x[1].split(',')[1],nome:pdf.name,doc:d};eu.fotos=[];eu.arq=null;eu.quem=r.quem||eu.quem;eu.data=r.data||eu.data;eu.refeicoes=r.refeicoes;
+        var r=lerDieta(ls);eu.pdf={b64:x[1].split(',')[1],nome:pdf.name,doc:d};eu.fotos=[];eu.arq=pdf.drive||null;eu.quem=r.quem||eu.quem;eu.data=r.data||eu.data;eu.refeicoes=r.refeicoes;
         eu.aviso=r.refeicoes.length?'':'Não reconheci as refeições neste PDF. Você pode salvar só o arquivo ou digitar as refeições.';
       })});
     }).then(pronto,erro);return;
@@ -1863,9 +1903,9 @@ function salvarNovaDieta(b){
   b.disabled=true;recado('Salvando…',true);
   // se a gravação falhar depois do arquivo, tentar de novo aproveita o que já foi guardado
   var ch=eu.data+eu.plano;
-  (!tem?Promise.resolve({nome:'',link:''}):eu.arq&&eu.arq.ch===ch?Promise.resolve(eu.arq):(eu.pdf?Promise.resolve(eu.pdf.b64):pdfDeFotos(eu.fotos)).then(function(x){return servidor('guardarLaudo',{data:eu.data,nome:eu.plano,b64:x,dieta:true})}).then(function(a){a.ch=ch;return eu.arq=a}))
+  (!tem?Promise.resolve({nome:'',link:''}):eu.arq&&(eu.arq.fixo||eu.arq.ch===ch)?Promise.resolve(eu.arq):(eu.pdf?Promise.resolve(eu.pdf.b64):pdfDeFotos(eu.fotos)).then(function(x){return servidor('guardarLaudo',{data:eu.data,nome:eu.plano,b64:x,dieta:true})}).then(function(a){a.ch=ch;return eu.arq=a}))
   .then(function(a){return servidor('salvarDieta',{data:eu.data,plano:eu.plano,arquivo:a.nome,link:a.link,refeicoes:rs.map(function(r){return{hora:r.hora,nome:r.nome,itens:r.itens.split('\n').map(function(x){return x.trim()}).filter(Boolean).join('\n'),obs:r.obs,kcal:r.kcal,prot:r.prot,carb:r.carb,gord:r.gord}})})})
-  .then(function(){var visto=nd===eu&&!$('dietaNova').hidden;if(nd===eu)nd=null;recado('Dieta salva.');if(visto)ver('dietas');carregarDietas()})
+  .then(function(){var visto=nd===eu&&!$('dietaNova').hidden;if(eu.arq&&eu.arq.id)tiraNovo(eu.arq.id);if(nd===eu)nd=null;recado('Dieta salva.');if(visto)ver('dietas');carregarDietas()})
   .catch(function(e){b.disabled=false;recado('Não foi salvo: '+(e.message||e)+' Pode tentar de novo.',true)});
 }
 $('abaDietas').onclick=function(){ver('dietas');if(dietas)telaDietas();carregarDietas()};
@@ -1888,10 +1928,10 @@ var MEDIDAS=[
 ];
 // barras: barra em vez de linha. corte: o eixo não começa em zero (senão todas as barras pareceriam iguais) e a tela avisa.
 function mostraMed(m,v){return m.mostra?m.mostra(v):n(v,m.casas)+(m.un||'')}
-function carregarDiario(){
+function carregarDiario(depois,falhou){
   if(!diario)$('diario').replaceChildren(el('p','Carregando…','suave'));
   google.script.run.withSuccessHandler(function(r){diario=montarDiario(r);try{localStorage.setItem('saude_diario',JSON.stringify(r))}catch(e){} // sem espaço, só demora mais a abrir
-    if(!$('diario').hidden)telaDiario()}).withFailureHandler(function(e){if(!diario)$('diario').replaceChildren(el('p','Não foi possível carregar: '+e.message,'fora'))}).telaDiario();
+    if(!$('diario').hidden)telaDiario();mostraSinc();if(depois)depois()}).withFailureHandler(function(e){if(!diario)$('diario').replaceChildren(el('p','Não foi possível carregar: '+e.message,'fora'));if(falhou)falhou(e)}).telaDiario();
 }
 /** Uma série [dia, valor] por medida, da mais antiga à mais nova. */
 function montarDiario(r){
