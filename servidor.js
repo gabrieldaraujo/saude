@@ -1,4 +1,4 @@
-// servidor c5eab7da3158
+// servidor ab3c9e96392a
 /**
  * APP SAÚDE - Parte1: sincronização do Strava e do Hevy
  * Cada pessoa usa a PRÓPRIA cópia da planilha, com as próprias chaves.
@@ -632,26 +632,33 @@ function telaMusculacao() {
     (l[6] === 'warmup' ? grupos[ch].aq : grupos[ch].series).push([l[7], l[8], String(l[6] || 'normal')]);
   });
   // cada vez que a maior carga subiu: [quando, kg, repetições, ID do treino]
-  var marcas = {};
+  var marcas = {}, marcasJeito = {};
   Object.keys(historico).forEach(function (n) {
     // um dia só de aquecimento não vale como treino do exercício
     historico[n] = historico[n].filter(function (t) { return t.series.length; });
     if (!historico[n].length) { delete historico[n]; return; }
     historico[n].sort(function (a, b) { return b.data - a.data; });
     // com ajuda da máquina, mais peso é menos esforço
-    var m = [];
+    // segurando a carga (hold3) e câmera lenta (slow) têm recordes próprios
+    var m = {};
     if (!/assistid|gravit/i.test(n)) historico[n].slice().reverse().forEach(function (t) {
-      var kg = 0, reps = 0;
+      var top = {};
       t.series.forEach(function (s) {
-        var c = Number(s[0]) || 0, q = Number(s[1]) || 0;
-        if (q > 0 && (c > kg || c === kg && q > reps)) { kg = c; reps = q; }
+        var c = Number(s[0]) || 0, q = Number(s[1]) || 0, j = /^(slow|hold\d+)$/.test(s[2]) ? s[2] : '', x = top[j] = top[j] || [0, 0];
+        if (q > 0 && (c > x[0] || c === x[0] && q > x[1])) top[j] = [c, q];
       });
-      if (kg && (!m.length || kg > m[m.length - 1][1])) m.push([t.data, kg, reps, t.id]);
+      Object.keys(top).forEach(function (j) {
+        var l = m[j] = m[j] || [];
+        if (top[j][0] && (!l.length || top[j][0] > l[l.length - 1][1])) l.push([t.data, top[j][0], top[j][1], t.id]);
+      });
     });
-    if (m.length) marcas[n] = m;
+    Object.keys(m).forEach(function (j) {
+      if (!m[j].length) return;
+      if (j) (marcasJeito[n] = marcasJeito[n] || {})[j] = m[j]; else marcas[n] = m[j];
+    });
     historico[n] = historico[n].slice(0, 5);
   });
-  return { programas: programas, historico: historico, marcas: marcas, nomes: Object.keys(nomes).filter(String).sort() };
+  return { programas: programas, historico: historico, marcas: marcas, marcasJeito: marcasJeito, nomes: Object.keys(nomes).filter(String).sort() };
 }
 
 /** Pode ser chamada mais de uma vez com o mesmo treino: ele é substituído, não repetido. */

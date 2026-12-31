@@ -323,7 +323,9 @@ function mapaRitmo(r){
 }
 
 function series(c,lista){
-  var atual=null,k=0;
+  var atual=null,k=0,exs=[],porEx={};
+  lista.forEach(function(s){if(!s.exercicio)return;if(!porEx[s.exercicio])exs.push([s.exercicio,porEx[s.exercicio]=[]]);porEx[s.exercicio].push([s.kg,s.reps,s.tipo])});
+  var mu=esforcoMusculos(exs);if(mu.length){var q=el('details',undefined,'grupo'),qs=el('summary','Esforço por músculo');q.open=true;q.append(qs);quadroEsforco(q,mu);c.append(q)}
   lista.forEach(function(s){
     if(!s.exercicio)return;
     if(s.exercicio!==atual){atual=s.exercicio;k=0;c.append(el('h2',atual))}
@@ -396,8 +398,8 @@ function calcularConquistas(){
   });
   conq.esportes.sort(function(a,b){return b.q-a.q});
   // cargas: cada vez que a maior carga de um exercício subiu
-  Object.keys(dados.marcas||{}).forEach(function(ex){
-    var p=dados.marcas[ex];
+  marcasTodas().forEach(function(y){
+    var ex=y[0]+(y[1]?' · '+nomeJeito(y[1]):''),p=y[2];
     p.forEach(function(x,i){if(i)(conq.por[x[3]]=conq.por[x[3]]||[]).push({pos:i===p.length-1?0:9,carga:true,titulo:ex,mostra:n(x[1],2)+' kg (antes '+n(p[i-1][1],2)+')'})});
   });
 }
@@ -413,7 +415,13 @@ function festejar(){
   guardar('saude_recordes',agora);
   if(novos.length&&!$('dialogo').open&&!atual)janelaRecordes(novos.length>1?novos.length+' recordes novos!':'Recorde novo!',novos);
 }
-function janelaRecordes(titulo,linhas){mensagem(titulo);var c=el('div',undefined,'medlista');linhas.forEach(function(x){c.append(el('div',x))});$('dialogoTitulo').after(c);$('dialogoTitulo').textContent='🎉 '+titulo}
+function janelaRecordes(titulo,linhas){mensagem('🎉 '+titulo);var c=el('div',undefined,'medlista');linhas.forEach(function(x){c.append(el('div',x))});$('dialogoTitulo').after(c)}
+function janelaFim(recs,musc){
+  mensagem(recs.length?'🎉 '+(recs.length>1?recs.length+' recordes de carga!':'Recorde de carga!'):'💪 Treino concluído');
+  var f=el('div'),c=el('div',undefined,'medlista');recs.forEach(function(x){c.append(el('div',x))});if(recs.length)f.append(c);
+  if(musc.length){f.append(el('h3','Esforço por músculo'));quadroEsforco(f,musc,true)}
+  $('dialogoTitulo').after(f);
+}
 function resumoConquistas(t){
   var c=conq.por[t.id]||[],k=c.filter(function(x){return x.carga}),r=c.filter(function(x){return!x.carga}).sort(function(a,b){return a.pos-b.pos});
   if(r.length)return MEDALHA[r[0].pos]+' '+r[0].titulo+(r.length>1?' e mais '+(r.length-1):'');
@@ -429,7 +437,7 @@ function abrirConquistas(tipo){conqDe=aberta();conqTipo=tipo;if(conqDe==='lista'
 function telaConquistas(){
   var c=$('conquistas'),v=botao('← Voltar',function(){ver(conqDe);if(conqDe==='lista')scrollTo(0,rolagem)});v.style.width='auto';
   c.replaceChildren(v,el('h1','🏆 Conquistas'));
-  var temCarga=Object.keys(dados.marcas||{}).length,ops=conq.esportes.map(function(e){return e.nome}).concat(temCarga?['Cargas da musculação']:[]);
+  var temCarga=marcasTodas().length,ops=conq.esportes.map(function(e){return e.nome}).concat(temCarga?['Cargas da musculação']:[]);
   if(!ops.length){c.append(el('p','As conquistas aparecem a partir de três treinos do mesmo tipo.','suave'));return}
   if(ops.indexOf(conqTipo)<0)conqTipo=ops[0];
   var s=el('select');s.setAttribute('aria-label','Tipo de treino');ops.forEach(function(o){s.append(new Option(o,o))});s.value=conqTipo;s.onchange=function(){conqTipo=s.value;telaConquistas()};s.style.marginBottom='16px';c.append(s);
@@ -456,24 +464,63 @@ function legenda(m,x,i){
   d.append(botao('Abrir este treino →',function(){rolConq=scrollY;abrir(t,'conquistas')},'principal'));return d;
 }
 function telaCargas(c){
-  var m=dados.marcas,l=Object.keys(m).map(function(ex){var p=m[ex];return{ex:ex,p:p,u:p[p.length-1]}}).sort(function(a,b){return(b.p.length>1)-(a.p.length>1)||b.u[0]-a.u[0]});
+  var l=marcasTodas().map(function(y){var p=y[2];return{ex:y[0],j:nomeJeito(y[1]),p:p,u:p[p.length-1]}}).sort(function(a,b){return(b.p.length>1)-(a.p.length>1)||b.u[0]-a.u[0]});
   l.forEach(function(x){
     var d=el('details',undefined,'cartao'),s=el('summary',undefined,'carga'),q=x.p.length,t=el('span');s.append(icone(x.ex),t);
-    t.append(el('b',x.ex),el('span',q>1?'🏆 '+n(x.u[1],2)+' kg · '+new Date(x.u[0]).toLocaleDateString('pt-BR'):n(x.u[1],2)+' kg desde o começo','suave'));
+    t.append(el('b',x.ex+(x.j?' · '+x.j:'')),el('span',q>1?'🏆 '+n(x.u[1],2)+' kg · '+new Date(x.u[0]).toLocaleDateString('pt-BR'):n(x.u[1],2)+' kg desde o começo','suave'));
     if(q>1)s.append(el('strong','+'+n(x.u[1]-x.p[0][1],2)+' kg'));
     d.append(s);x.p.slice().reverse().forEach(function(y,i){var r=el('div',undefined,'serie');r.append(el('span',(i===q-1?'Começo':i?'⬆️':'🏆')+' '+n(y[1],2)+' kg × '+n(y[2])),el('span',new Date(y[0]).toLocaleDateString('pt-BR'),'suave'));d.append(r)});c.append(d);
   });
   c.append(el('p','Toque em um exercício para ver cada vez que a carga subiu. Aquecimento e exercícios com ajuda da máquina (em que menos peso é melhor) não contam.','suave'));
 }
+/** Esforço estimado: carga × repetições × segundos de cada repetição. Serve para comparar um exercício com ele mesmo; não é medida do músculo. */
+var SEG_REP=3,SEG_LENTA=10; // câmera lenta: 5 s subindo e 5 s descendo
+
+function segRep(t){return t==='slow'?SEG_LENTA:SEG_REP+segura(t)}
+function esforco(ex,lista){
+  if(/assistid|gravit/i.test(ex))return 0;
+  return lista.reduce(function(a,x){return a+(x[2]==='warmup'?0:(Number(x[0])||0)*(Number(x[1])||0)*segRep(x[2]))},0);
+}
+/** Músculo principal: divide os grupos da biblioteca que juntam músculos diferentes. */
+function musculoDe(ex){
+  var b=exDe(ex),g=b&&b.grupo||'Outros',x=semAcento(ex);
+  if(g==='Pernas')return/flexora|estendidas|stiff|terra|bom dia/.test(x)?'Posterior de coxa':'Quadríceps';
+  if(/^Gl/.test(g))return/adutora/.test(x)?'Adutores':'Glúteos';
+  if(/^Pant/.test(g))return/tibial/.test(x)?'Tibial':'Panturrilha';
+  if(g==='Costas'&&/lombar|superman/.test(x))return'Lombar';
+  return g==='Ombros'&&/encolhimento/.test(x)?'Trapézio':g;
+}
+/** Soma por músculo principal. exs: [nome, séries, séries do treino anterior ou nada]. */
+function esforcoMusculos(exs){
+  var o={},l=[];exs.forEach(function(x){
+    var v=esforco(x[0],x[1]),g=musculoDe(x[0]),a=x[2]?esforco(x[0],x[2]):0;if(!v)return;
+    if(!o[g])l.push(o[g]={g:g,v:0,n:0,agora:0,antes:0});
+    o[g].v+=v;o[g].n+=x[1].filter(function(y){return y[2]!=='warmup'&&y[0]>0&&y[1]>0}).length;if(a){o[g].agora+=v;o[g].antes+=a}});
+  return l;
+}
+function quadroEsforco(c,l,comparado){
+  l.forEach(function(x){
+    var d=el('div',undefined,'serie esf'),t=el('span'),v=el('span'),p=x.antes?Math.round((x.agora/x.antes-1)*100):null;
+    t.append(el('b',x.g),el('span',x.n+(x.n>1?' séries':' série'),'suave'));v.append(el('b',n(x.v)));
+    if(comparado)v.append(el('span',p===null?'primeira vez':p===0?'igual ao último':(p>0?'▲ ':'▼ ')+Math.abs(p)+'% sobre o último','suave'));d.append(t,v);c.append(d)});
+  c.append(el('p','Estimativa: carga × repetições × segundos (normal '+SEG_REP+' s; segurando '+SEG_REP+' s mais a pausa; câmera lenta '+SEG_LENTA+' s). Conta só o músculo principal de cada exercício; compare cada um só com ele mesmo.'+(comparado?' A comparação usa só os exercícios que você já tinha feito.':''),'suave'));
+}
 /** O que a série j do treino em andamento conquistou; vazio se não for a primeira com essa marca. */
+function chaveJeito(t){return jeito(t)?t:''}
+function nomeJeito(t){return segura(t)?'segurando '+segura(t)+' s':t==='slow'?'câmera lenta':''}
+/** Recordes de cada exercício: [exercício, jeito, marcas]. */
+function marcasTodas(){
+  var l=[],j=dados.marcasJeito||{};Object.keys(dados.marcas||{}).forEach(function(x){l.push([x,'',dados.marcas[x]])});
+  Object.keys(j).forEach(function(x){Object.keys(j[x]).forEach(function(t){l.push([x,t,j[x][t]])})});return l;
+}
 function conquistaSerie(e,j){
-  var s=e.series[j],m=(dados.marcas||{})[e.nome],h=(dados.historico[e.nome]||[])[0];if(!s.ok||s.tipo==='warmup'||!(s.kg>0)||!(s.reps>0)||!m)return null;
-  var antes=e.series.slice(0,j).filter(function(x){return x.ok&&x.reps>0&&x.tipo!=='warmup'}),rec=m[m.length-1][1],maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
-  if(s.kg>rec)return s.kg>maior?{rec:true,kg:s.kg,t:'🏆 Recorde de carga: '+n(s.kg,2)+' kg (antes '+n(rec,2)+')'}:null;
-  if(!h)return null;
+  var s=e.series[j],kj=chaveJeito(s.tipo),m=kj?((dados.marcasJeito||{})[e.nome]||{})[kj]:(dados.marcas||{})[e.nome],h=(dados.historico[e.nome]||[])[0];if(!s.ok||s.tipo==='warmup'||!(s.kg>0)||!(s.reps>0)||!m)return null;
   // segurando a carga ou em câmera lenta pega-se menos peso: compara só com séries feitas do mesmo jeito
-  function igual(t){return jeito(t)===jeito(s.tipo)}
-  var hs=h.series.filter(function(x){return igual(x[2])});antes=antes.filter(function(x){return igual(x.tipo)});maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
+  function igual(t){return t!=='warmup'&&chaveJeito(t)===kj}
+  var antes=e.series.slice(0,j).filter(function(x){return x.ok&&x.reps>0&&igual(x.tipo)}),rec=m[m.length-1][1],maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
+  if(s.kg>rec)return s.kg>maior?{rec:true,kg:s.kg,jeito:nomeJeito(kj),t:'🏆 Recorde '+(kj?nomeJeito(kj):'de carga')+': '+n(s.kg,2)+' kg (antes '+n(rec,2)+')'}:null;
+  if(!h)return null;
+  var hs=h.series.filter(function(x){return igual(x[2])});
   var ult=hs.reduce(function(a,x){return Math.max(a,Number(x[0])||0)},0),reps=hs.reduce(function(a,x){return Number(x[0])===ult?Math.max(a,Number(x[1])||0):a},0);
   if(!ult)return null;
   if(s.kg>ult)return s.kg>maior?{t:'⬆️ +'+n(s.kg-ult,2)+' kg que na última vez'}:null;
@@ -630,7 +677,7 @@ function programas(){
     var l=el('div',undefined,'linha');l.append(botao('Iniciar treino',function(){iniciar(p)},'principal'));
     k.append(h,el('div',p.exercicios.length+' exercícios · '+t+' séries','suave'),l);c.append(k);
   });
-  if(Object.keys(dados.marcas||{}).length){var ev=botao('🏆 Evolução das cargas',function(){abrirConquistas('Cargas da musculação')});ev.style.marginBottom='8px';c.append(ev)}
+  if(marcasTodas().length){var ev=botao('🏆 Evolução das cargas',function(){abrirConquistas('Cargas da musculação')});ev.style.marginBottom='8px';c.append(ev)}
   c.append(botao('+ Novo programa',function(){editar({id:'',titulo:'',exercicios:[]})}));
   var v=botao('Treino livre, sem programa',function(){iniciar({titulo:'Treino livre',exercicios:[]})},'discreto');c.append(v);
 }
@@ -659,7 +706,7 @@ function tipoSerie(e,j,grava){
   op('A',TIPOS_SERIE.warmup[1],TIPOS_SERIE.warmup[2],'t-warmup',tipo('warmup'),at==='warmup');op(String(n),'Série normal','','',tipo('normal'),at==='normal');
   op('⏱','Segurando a carga','Pausa em cada repetição. A marca se repete no próximo treino.','',tipo('hold'+(sg||3)),at==='hold');
   var ch=el('div',undefined,'segs');[2,3,4,5,10].forEach(function(x){var b=botao(x+' s',tipo('hold'+x),'','Segurar '+x+' segundos');b.setAttribute('aria-pressed',x===sg);ch.append(b)});l.append(ch);
-  op('🐢','Câmera lenta','Repetições extremamente lentas. Também se repete no próximo treino.','',tipo('slow'),at==='slow');
+  op('🐢','Câmera lenta','5 s subindo e 5 s descendo. Também se repete no próximo treino.','',tipo('slow'),at==='slow');
   ['failure','dropset'].forEach(function(k){op(TIPOS_SERIE[k][0],TIPOS_SERIE[k][1],TIPOS_SERIE[k][2],'t-'+k,tipo(k),at===k)});
   op('✕','Remover série','','t-failure',function(){
     var tira=function(){e.series.splice(j,1);pronto()};
@@ -680,7 +727,9 @@ function telaTreino(){
       var d=document.createElement('details');d.className='antes';d.append(el('summary','Último treino: '+new Date(hist[0].data).toLocaleDateString('pt-BR')));
       hist.forEach(function(s){d.append(el('div',new Date(s.data).toLocaleDateString('pt-BR')+': '+resumo(s),'suave'))});k.append(d);
     }
-    var selos=[];function verSelos(){selos.forEach(function(x,j){var q=conquistaSerie(e,j);x.textContent=q?q.t:'';x.hidden=!q})}
+    var selos=[],esf=el('div','','esfVivo');function verSelos(){selos.forEach(function(x,j){var q=conquistaSerie(e,j);x.textContent=q?q.t:'';x.hidden=!q});
+      var v=esforco(e.nome,feitasDe(e)),u=hist.length?esforco(e.nome,hist[0].series):0;esf.hidden=!v;
+      esf.textContent='Esforço: '+n(v)+(u?v>u?' · passou do último treino ('+n(u)+')':' de '+n(u)+' no último treino':'');esf.classList.toggle('passou',u>0&&v>u)}
     var cab=el('div',undefined,'marca cab');['Série','Anterior','kg','reps','✓'].forEach(function(x){cab.append(el('span',x))});k.append(cab);var ant=hist.length?hist[0].series:[],aq=hist.length&&hist[0].aq||[],nN=0,nA=0;
     e.series.forEach(function(s,j){
       var l=el('div',undefined,'marca'+(s.ok?' feita':''));
@@ -691,7 +740,7 @@ function telaTreino(){
       l.append(nu,av,campo('kg','decimal','Carga'),campo('reps','numeric','Repetições'),ok);k.append(l);
       var sl=el('div','','conq');sl.setAttribute('role','status');selos.push(sl);k.append(sl);
     });
-    verSelos();
+    k.append(esf);verSelos();
     var pe=el('div',undefined,'linha');
     pe.append(botao('+ Série',function(){var u=e.series[e.series.length-1];e.series.push({kg:u?u.kg:'',reps:u?u.reps:'',ok:false,tipo:u&&jeito(u.tipo)?u.tipo:'normal'});grava();telaTreino()}));
     pe.append(botao('Trocar',function(){trocarEx(e.nome,function(n){atual.exercicios[i]=novoEx({nome:n,series:e.series.length||3,min:'',max:'',descanso:e.descanso,obs:''});grava();telaTreino()})}));
@@ -706,13 +755,15 @@ function finalizar(){
   if(!feitas){mensagem('Marque pelo menos uma série como feita.');return}
   perguntar('Finalizar o treino?',falta?(falta>1?falta+' séries não marcadas ficarão de fora.':'1 série não marcada ficará de fora.'):(feitas>1?'As '+feitas+' séries foram marcadas.':'A série foi marcada.'),'Finalizar',encerrar);
 }
+function feitasDe(e){return e.series.filter(function(s){return s.ok}).map(function(s){return[s.kg,s.reps,s.tipo]})}
 function encerrar(){
   var t={id:atual.id,titulo:atual.titulo,inicio:atual.inicio,fim:Date.now(),series:[]},recs=[];
-  atual.exercicios.forEach(function(e){var m=null;e.series.forEach(function(s,j){var q=conquistaSerie(e,j);if(q&&q.rec)m=q});if(m)recs.push('🏆 '+e.nome+': '+n(m.kg,2)+' kg')});
+  atual.exercicios.forEach(function(e){var m=null;e.series.forEach(function(s,j){var q=conquistaSerie(e,j);if(q&&q.rec)m=q});if(m)recs.push('🏆 '+e.nome+': '+n(m.kg,2)+' kg'+(m.jeito?' ('+m.jeito+')':''))});
+  var musc=esforcoMusculos(atual.exercicios.map(function(e){var h=(dados.historico[e.nome]||[])[0];return[e.nome,feitasDe(e),h&&h.series]}));
   atual.exercicios.forEach(function(e){var n=0;e.series.forEach(function(s){if(s.ok)t.series.push([e.nome,++n,s.kg,s.reps,s.tipo||'normal'])})});
   fila.push(t);if(!guardar('saude_fila',fila)){fila.pop();return}
   atual=null;guardar('saude_treino',null);programas();ver('musc');enviar();
-  if(recs.length)janelaRecordes(recs.length>1?recs.length+' recordes de carga!':'Recorde de carga!',recs);
+  if(recs.length||musc.length)janelaFim(recs,musc);
 }
 function enviar(){
   if(salvando||!fila.length)return;salvando=true;var t=fila[0];recado('Salvando o treino…',true);
