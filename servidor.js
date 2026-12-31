@@ -1,4 +1,4 @@
-// servidor dc591a7115eb
+// servidor c5eab7da3158
 /**
  * APP SAÚDE - Parte1: sincronização do Strava e do Hevy
  * Cada pessoa usa a PRÓPRIA cópia da planilha, com as próprias chaves.
@@ -627,14 +627,16 @@ function telaMusculacao() {
   series.forEach(function (l) {
     if (!l[4]) return;
     nomes[l[4]] = true;
-    if (l[6] === 'warmup') return;
     var h = historico[l[4]] = historico[l[4]] || [], ch = l[0] + '|' + l[4];
-    if (!grupos[ch]) h.push(grupos[ch] = { data: new Date(l[1]).getTime(), id: String(l[0]), series: [] });
-    grupos[ch].series.push([l[7], l[8]]);
+    if (!grupos[ch]) h.push(grupos[ch] = { data: new Date(l[1]).getTime(), id: String(l[0]), series: [], aq: [] });
+    (l[6] === 'warmup' ? grupos[ch].aq : grupos[ch].series).push([l[7], l[8], String(l[6] || 'normal')]);
   });
   // cada vez que a maior carga subiu: [quando, kg, repetições, ID do treino]
   var marcas = {};
   Object.keys(historico).forEach(function (n) {
+    // um dia só de aquecimento não vale como treino do exercício
+    historico[n] = historico[n].filter(function (t) { return t.series.length; });
+    if (!historico[n].length) { delete historico[n]; return; }
     historico[n].sort(function (a, b) { return b.data - a.data; });
     // com ajuda da máquina, mais peso é menos esforço
     var m = [];
@@ -658,7 +660,7 @@ function salvarTreino(t) {
   return comTrava_(function () {
     var linhas = ler_('app').filter(function (l) { return l[0] !== t.id; });
     t.series.forEach(function (s) {
-      linhas.push([t.id, new Date(t.inicio), new Date(t.fim), String(t.titulo), String(s[0]), s[1], 'normal', s[2], s[3], '', '', '']);
+      linhas.push([t.id, new Date(t.inicio), new Date(t.fim), String(t.titulo), String(s[0]), s[1], /^(warmup|failure|dropset|slow|hold\d{1,2})$/.test(s[4]) ? s[4] : 'normal', s[2], s[3], '', '', '']);
     });
     gravar_('app', linhas, 1);
     montarTreinos_();

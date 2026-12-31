@@ -328,7 +328,7 @@ function series(c,lista){
     if(!s.exercicio)return;
     if(s.exercicio!==atual){atual=s.exercicio;k=0;c.append(el('h2',atual))}
     var p=[];if(s.kg!=='')p.push(n(s.kg,2)+' kg');if(s.reps!=='')p.push(n(s.reps)+' reps');if(s.metros!=='')p.push(n(s.metros)+' m');if(s.seg!=='')p.push(n(s.seg)+' s');
-    var l=el('div',undefined,'serie');l.append(el('span',s.tipo==='warmup'?'Aquecimento':'Série '+(++k),'suave'),el('span',p.join(' × ')));c.append(l);
+    var l=el('div',undefined,'serie');l.append(el('span',s.tipo==='warmup'?'Aquecimento':'Série '+(++k)+(s.tipo==='failure'?' · até a falha':s.tipo==='dropset'?' · drop set':segura(s.tipo)?' · segurando '+segura(s.tipo)+' s':s.tipo==='slow'?' · câmera lenta':''),'suave'),el('span',p.join(' × ')));c.append(l);
   });
 }
 
@@ -467,11 +467,14 @@ function telaCargas(c){
 }
 /** O que a série j do treino em andamento conquistou; vazio se não for a primeira com essa marca. */
 function conquistaSerie(e,j){
-  var s=e.series[j],m=(dados.marcas||{})[e.nome],h=(dados.historico[e.nome]||[])[0];if(!s.ok||!(s.kg>0)||!(s.reps>0)||!m)return null;
-  var antes=e.series.slice(0,j).filter(function(x){return x.ok&&x.reps>0}),rec=m[m.length-1][1],maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
+  var s=e.series[j],m=(dados.marcas||{})[e.nome],h=(dados.historico[e.nome]||[])[0];if(!s.ok||s.tipo==='warmup'||!(s.kg>0)||!(s.reps>0)||!m)return null;
+  var antes=e.series.slice(0,j).filter(function(x){return x.ok&&x.reps>0&&x.tipo!=='warmup'}),rec=m[m.length-1][1],maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
   if(s.kg>rec)return s.kg>maior?{rec:true,kg:s.kg,t:'🏆 Recorde de carga: '+n(s.kg,2)+' kg (antes '+n(rec,2)+')'}:null;
   if(!h)return null;
-  var ult=h.series.reduce(function(a,x){return Math.max(a,Number(x[0])||0)},0),reps=h.series.reduce(function(a,x){return Number(x[0])===ult?Math.max(a,Number(x[1])||0):a},0);
+  // segurando a carga ou em câmera lenta pega-se menos peso: compara só com séries feitas do mesmo jeito
+  function igual(t){return jeito(t)===jeito(s.tipo)}
+  var hs=h.series.filter(function(x){return igual(x[2])});antes=antes.filter(function(x){return igual(x.tipo)});maior=antes.reduce(function(a,x){return Math.max(a,x.kg||0)},0);
+  var ult=hs.reduce(function(a,x){return Math.max(a,Number(x[0])||0)},0),reps=hs.reduce(function(a,x){return Number(x[0])===ult?Math.max(a,Number(x[1])||0):a},0);
   if(!ult)return null;
   if(s.kg>ult)return s.kg>maior?{t:'⬆️ +'+n(s.kg-ult,2)+' kg que na última vez'}:null;
   if(s.kg===ult&&reps&&s.reps>reps&&!antes.some(function(x){return x.kg>=s.kg&&x.reps>=s.reps}))return{t:'💪 +'+(s.reps-reps)+(s.reps-reps>1?' repetições':' repetição')+' que na última vez'};
@@ -607,7 +610,9 @@ function valor(v){var n=parseFloat(String(v).replace(',','.'));return isFinite(n
 function mostraNum(v){return v===''||v===undefined||v===null?'':String(v).replace('.',',')}
 function faixa(p){return p.min===''&&p.max===''?'':(p.min!==''&&p.max!==''&&p.min!==p.max?p.min+'–'+p.max:(p.max!==''?p.max:p.min))+' reps'}
 function ultima(nome){return(dados.historico[nome]||[])[0]}
-function resumo(s){return s.series.map(function(x){return(x[0]===''?'':mostraNum(x[0])+' kg × ')+(x[1]===''?'–':x[1])}).join(' · ')}
+function resumo(s){return s.series.map(function(x){return(x[0]===''?'':mostraNum(x[0])+' kg × ')+(x[1]===''?'–':x[1])+(segura(x[2])?' (segurou '+segura(x[2])+' s)':x[2]==='slow'?' (lenta)':'')}).join(' · ')}
+/** O que foi feito nesta mesma série no treino anterior. */
+function anterior(x){return!x||x[0]===''&&x[1]===''?'–':x[0]===''?x[1]+' reps':mostraNum(x[0])+' kg × '+(x[1]===''?'–':x[1])}
 
 function carregarMusc(){
   google.script.run.withSuccessHandler(function(d){
@@ -631,17 +636,40 @@ function programas(){
 }
 function novoEx(p){
   var u=ultima(p.nome),s=[];
-  for(var i=0;i<p.series;i++){var x=u&&(u.series[i]||u.series[u.series.length-1]);s.push({kg:x?x[0]:'',reps:x&&x[1]!==''?x[1]:(p.max!==''?p.max:p.min),ok:false})}
+  for(var i=0;i<p.series;i++){var x=u&&(u.series[i]||u.series[u.series.length-1]);s.push({kg:x?x[0]:'',reps:x&&x[1]!==''?x[1]:(p.max!==''?p.max:p.min),ok:false,tipo:x&&jeito(x[2])?x[2]:'normal'})}
   return{nome:p.nome,alvo:faixa(p),descanso:p.descanso,obs:p.obs,series:s};
 }
 function iniciar(p){
   if(atual){perguntar('Começar outro treino?','O treino em andamento ('+atual.titulo+') será descartado e não será salvo.','Descartar e começar',function(){atual=null;iniciar(p)},true);return}
   atual={id:id_(),titulo:p.titulo,inicio:Date.now(),exercicios:p.exercicios.map(novoEx)};guardar('saude_treino',atual);telaTreino();ver('treino');
 }
+/** Os mesmos tipos do Hevy. Aquecimento não conta no volume nem nos recordes. */
+var TIPOS_SERIE={warmup:['A','Série de aquecimento','Carga leve, para preparar. Não conta no volume nem nos recordes.'],failure:['F','Série até a falha','Até não conseguir completar mais uma repetição.'],dropset:['D','Drop set','Logo após a anterior, sem descanso e com menos carga.']};
+/** Segundos segurando a carga em cada repetição; o tipo é gravado como "hold3". */
+function segura(t){var m=/^hold(\d+)$/.exec(t||'');return m?Number(m[1]):0}
+/** Jeito de execução, que se repete no próximo treino e muda a carga: "hold" (segurando), "slow" (câmera lenta) ou nenhum. */
+function jeito(t){return segura(t)?'hold':t==='slow'?'slow':''}
+function tipoSerie(e,j,grava){
+  var s=e.series[j],d=$('dialogo'),l=el('div',undefined,'tipos');
+  function pronto(){d.close();var y=scrollY;grava();telaTreino();scrollTo(0,y)}
+  function op(sigla,nome,exp,cl,acao,sel){var b=botao('',acao),t=el('span');t.append(el('b',nome));if(exp)t.append(el('span',exp,'suave'));b.append(el('i',sigla,cl),t);if(sel!==undefined)b.setAttribute('aria-pressed',sel);l.append(b)}
+  function tipo(k){return function(){s.tipo=k;pronto()}}
+  janela('Tipo da série','',[botao('Cancelar',function(){d.close()})]);
+  var n=e.series.slice(0,j).filter(function(x){return x.tipo!=='warmup'}).length+1,sg=segura(s.tipo),at=jeito(s.tipo)?jeito(s.tipo):TIPOS_SERIE[s.tipo]?s.tipo:'normal';
+  op('A',TIPOS_SERIE.warmup[1],TIPOS_SERIE.warmup[2],'t-warmup',tipo('warmup'),at==='warmup');op(String(n),'Série normal','','',tipo('normal'),at==='normal');
+  op('⏱','Segurando a carga','Pausa em cada repetição. A marca se repete no próximo treino.','',tipo('hold'+(sg||3)),at==='hold');
+  var ch=el('div',undefined,'segs');[2,3,4,5,10].forEach(function(x){var b=botao(x+' s',tipo('hold'+x),'','Segurar '+x+' segundos');b.setAttribute('aria-pressed',x===sg);ch.append(b)});l.append(ch);
+  op('🐢','Câmera lenta','Repetições extremamente lentas. Também se repete no próximo treino.','',tipo('slow'),at==='slow');
+  ['failure','dropset'].forEach(function(k){op(TIPOS_SERIE[k][0],TIPOS_SERIE[k][1],TIPOS_SERIE[k][2],'t-'+k,tipo(k),at===k)});
+  op('✕','Remover série','','t-failure',function(){
+    var tira=function(){e.series.splice(j,1);pronto()};
+    if(s.ok){d.close();perguntar('Remover esta série?','Ela já está marcada como feita.','Remover',tira,true)}else tira()});
+  d.insertBefore(l,d.lastChild);
+}
 function telaTreino(){
   var c=$('treino'),grava=function(){guardar('saude_treino',atual)};c.replaceChildren();
   var volta=botao('← Programas',function(){programas();ver('musc')});volta.style.width='auto';
-  c.append(volta,el('h1',atual.titulo),el('p','Início às '+new Date(atual.inicio).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),'suave'));
+  c.append(volta,el('h1',atual.titulo),el('p','Início às '+new Date(atual.inicio).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'. Toque no número da série para mudar o tipo ou remover.','suave'));
   atual.exercicios.forEach(function(e,i){
     var k=el('div',undefined,'cartao'),h=el('div',undefined,'topo ex');
     h.append(icone(e.nome),el('h2',e.nome),botao('✕',function(){perguntar('Tirar do treino?',e.nome+' sai só deste treino. O programa não muda.','Tirar',function(){var y=scrollY;atual.exercicios.splice(i,1);grava();telaTreino();scrollTo(0,y)})},'','Tirar '+e.nome));k.append(h);
@@ -649,22 +677,24 @@ function telaTreino(){
     if(e.obs)k.append(el('div',e.obs,'suave'));
     var hist=dados.historico[e.nome]||[];
     if(hist.length){
-      var d=document.createElement('details');d.append(el('summary','Última: '+resumo(hist[0])));
-      hist.slice(1).forEach(function(s){d.append(el('div',new Date(s.data).toLocaleDateString('pt-BR')+': '+resumo(s),'suave'))});k.append(d);
+      var d=document.createElement('details');d.className='antes';d.append(el('summary','Último treino: '+new Date(hist[0].data).toLocaleDateString('pt-BR')));
+      hist.forEach(function(s){d.append(el('div',new Date(s.data).toLocaleDateString('pt-BR')+': '+resumo(s),'suave'))});k.append(d);
     }
     var selos=[];function verSelos(){selos.forEach(function(x,j){var q=conquistaSerie(e,j);x.textContent=q?q.t:'';x.hidden=!q})}
-    var cab=el('div',undefined,'marca cab');['','kg','reps','feita',''].forEach(function(x){cab.append(el('span',x))});k.append(cab);
+    var cab=el('div',undefined,'marca cab');['Série','Anterior','kg','reps','✓'].forEach(function(x){cab.append(el('span',x))});k.append(cab);var ant=hist.length?hist[0].series:[],aq=hist.length&&hist[0].aq||[],nN=0,nA=0;
     e.series.forEach(function(s,j){
       var l=el('div',undefined,'marca'+(s.ok?' feita':''));
       var campo=function(ch,modo,rot){var x=el('input');x.inputMode=modo;x.value=mostraNum(s[ch]);x.setAttribute('aria-label',rot+' da série '+(j+1)+', '+e.nome);x.onfocus=function(){x.select()};x.oninput=function(){s[ch]=valor(x.value);grava();verSelos()};return x};
       var ok=botao('✓',function(){s.ok=!s.ok;l.classList.toggle('feita',s.ok);ok.setAttribute('aria-pressed',s.ok);grava();verSelos()},'ok','Série '+(j+1)+' feita, '+e.nome);ok.setAttribute('aria-pressed',s.ok);
-      l.append(el('span',String(j+1),'suave'),campo('kg','decimal','Carga'),campo('reps','numeric','Repetições'),ok,botao('−',function(){e.series.splice(j,1);grava();telaTreino()},'mini discreto','Tirar série '+(j+1)));k.append(l);
+      var a=s.tipo==='warmup',an=a?aq[nA++]:ant[nN++],t=TIPOS_SERIE[s.tipo],sg=segura(s.tipo),lt=s.tipo==='slow',nu=botao(t?t[0]:String(nN),function(){tipoSerie(e,j,grava)},'num'+(t?' t-'+s.tipo:''),(t?t[1]:'Série '+nN+(sg?', segurando '+sg+' segundos':lt?', câmera lenta':''))+', '+e.nome+'. Mudar o tipo ou remover');
+      if(sg||lt)nu.append(el('small',lt?'lenta':sg+' s'));var av=el('span',anterior(an),'suave ant');if(an&&jeito(an[2]))av.append(el('small',an[2]==='slow'?'lenta':'segurou '+segura(an[2])+' s'));
+      l.append(nu,av,campo('kg','decimal','Carga'),campo('reps','numeric','Repetições'),ok);k.append(l);
       var sl=el('div','','conq');sl.setAttribute('role','status');selos.push(sl);k.append(sl);
     });
     verSelos();
     var pe=el('div',undefined,'linha');
-    pe.append(botao('+ Série',function(){var u=e.series[e.series.length-1];e.series.push({kg:u?u.kg:'',reps:u?u.reps:'',ok:false});grava();telaTreino()}),
-      botao('Trocar',function(){trocarEx(e.nome,function(n){atual.exercicios[i]=novoEx({nome:n,series:e.series.length||3,min:'',max:'',descanso:e.descanso,obs:''});grava();telaTreino()})}));
+    pe.append(botao('+ Série',function(){var u=e.series[e.series.length-1];e.series.push({kg:u?u.kg:'',reps:u?u.reps:'',ok:false,tipo:u&&jeito(u.tipo)?u.tipo:'normal'});grava();telaTreino()}));
+    pe.append(botao('Trocar',function(){trocarEx(e.nome,function(n){atual.exercicios[i]=novoEx({nome:n,series:e.series.length||3,min:'',max:'',descanso:e.descanso,obs:''});grava();telaTreino()})}));
     k.append(pe);c.append(k);
   });
   c.append(botao('+ Exercício',function(){abrirBiblioteca({titulo:'Incluir no treino',varios:true},function(ns){ns.forEach(function(n){atual.exercicios.push(novoEx({nome:n,series:3,min:'',max:'',descanso:'',obs:''}))});grava();telaTreino()})}));var f=el('div',undefined,'linha');f.append(botao('Finalizar treino',finalizar,'principal'));
@@ -679,7 +709,7 @@ function finalizar(){
 function encerrar(){
   var t={id:atual.id,titulo:atual.titulo,inicio:atual.inicio,fim:Date.now(),series:[]},recs=[];
   atual.exercicios.forEach(function(e){var m=null;e.series.forEach(function(s,j){var q=conquistaSerie(e,j);if(q&&q.rec)m=q});if(m)recs.push('🏆 '+e.nome+': '+n(m.kg,2)+' kg')});
-  atual.exercicios.forEach(function(e){var n=0;e.series.forEach(function(s){if(s.ok)t.series.push([e.nome,++n,s.kg,s.reps])})});
+  atual.exercicios.forEach(function(e){var n=0;e.series.forEach(function(s){if(s.ok)t.series.push([e.nome,++n,s.kg,s.reps,s.tipo||'normal'])})});
   fila.push(t);if(!guardar('saude_fila',fila)){fila.pop();return}
   atual=null;guardar('saude_treino',null);programas();ver('musc');enviar();
   if(recs.length)janelaRecordes(recs.length>1?recs.length+' recordes de carga!':'Recorde de carga!',recs);
