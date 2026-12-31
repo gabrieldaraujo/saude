@@ -100,5 +100,18 @@ a.link{display:inline-block;margin-top:20px;color:var(--cor);padding:10px 0}
 .dialinha{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:8px;margin:8px 0}.dialinha b,.dialinha span{display:block}.dialinha span{color:var(--suave);font-size:13px}
 .duas{display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden;margin:8px 0}.duas i{min-width:4px}.dualeg{display:flex;justify-content:space-between;gap:8px}.dualeg b,.dualeg span{display:block}.dualeg b{font-size:18px}.dualeg span{color:var(--suave);font-size:14px}.dualeg div:last-child{text-align:right}
 .dia .treino{margin:0;background:var(--fundo);box-shadow:none}
+/* Tablet: o mesmo app, em colunas */
+@media(min-width:700px){
+main{max-width:1160px;padding:20px 24px 56px}#ola{margin:-20px -24px 8px;padding:14px 24px}
+nav{grid-template-columns:repeat(5,1fr)}nav button{grid-column:auto!important}
+#programas,#treino,#diario,#painel,#conquistas,#dietas,#itens,#biblioteca>div:has(>.exItem),#exames>div:has(>.evol){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+#programas>*,#treino>*,#diario>*,#painel>*,#conquistas>*,#dietas>*,#itens>*,#biblioteca>div:has(>.exItem)>*,#exames>div:has(>.evol)>*{grid-column:1/-1;margin-bottom:0}
+#programas>.cartao,#treino>.cartao,#diario>.cartao,#painel>.cartao:not(:only-child),#conquistas>.cartao,#dietas>.cartao,#dietas>.treino,#itens>.treino,#biblioteca>div>.exItem,#exames>div>.evol{grid-column:auto}
+#painel{align-items:stretch}#programas>h2,#diario>h2,#dietas>h2{margin-top:12px}#biblioteca>div:has(>.exItem),#exames>div:has(>.evol){column-gap:28px;row-gap:0}#exames>div:has(>.evol){gap:8px 12px}#treino>button[style*=auto],#conquistas>button[style*=auto]{justify-self:start}
+.grade{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}#lista .filtros{grid-template-columns:repeat(3,1fr)}#dist{grid-column:auto}
+#editor,#exame,#exameNovo,#dieta,#dietaNova,#diarioNovo,#medidas,#sono,#detalhe{max-width:760px;margin-left:auto;margin-right:auto}#mapa{height:420px}
+#dialogo{width:min(100% - 32px,460px)}
+}
+@media(min-width:1040px){#programas,#treino,#itens{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #ligar{max-width:640px;margin:0 auto;padding:24px 16px}
 #ligar .form{margin-top:16px}#ligar .form button{margin-top:12px}

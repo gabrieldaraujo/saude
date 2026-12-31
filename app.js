@@ -600,6 +600,10 @@ function boasVindas(){
   mostraSinc();
   $('olaDia').textContent=d.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})+(q?' · '+q+(q>1?' treinos':' treino')+' na semana':'');
 }
+// tablet virado de lado: os gráficos são desenhados de novo na largura nova
+var larguraVista=innerWidth,esperaGiro;
+addEventListener('resize',function(){clearTimeout(esperaGiro);esperaGiro=setTimeout(function(){
+  if(innerWidth===larguraVista)return;larguraVista=innerWidth;if(diario&&!$('diario').hidden){var y=scrollY;telaDiario();scrollTo(0,y)}},200)});
 function ver(id){
   ['lista','detalhe','conquistas','musc','treino','editor','biblioteca','exames','exame','exameNovo','dietas','dieta','dietaNova','diario','diarioNovo','medidas','sono'].forEach(function(s){$(s).hidden=s!==id});
   var abas={lista:'abaLista',musc:'abaMusc',exames:'abaExames',dietas:'abaDietas',diario:'abaDiario'};$('ola').hidden=$('abas').hidden=$('sinc').hidden=!abas[id];$('novosArq').hidden=true;if(abas[id]){abaVista=id;mostraSinc()}
