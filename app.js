@@ -485,7 +485,6 @@ $('modo').onclick=function(){
   try{localStorage.setItem('saude_modo',m)}catch(e){} // sem guardar, vale só até fechar
   aplicarModo(m);botaoModo();
 };
-if(escuroCel.addEventListener)escuroCel.addEventListener('change',function(){if(!modoSalvo()){aplicarModo();botaoModo()}});
 botaoModo();
 // ---------- Atualizar os treinos ----------
 var sincEm=0;
@@ -1880,12 +1879,12 @@ function mediana(v){v=v.slice().sort(function(a,b){return a-b});var m=v.length>>
 function horas(h){var m=Math.round(h*60);return Math.floor(m/60)+'h'+dois(m%60)}
 // vao: maior intervalo, em dias, que a linha atravessa; medidas raras, como o peso, atravessam mais
 var MEDIDAS=[
-  {nome:'Peso',un:' kg',casas:1,vao:120,barras:true,corte:true,cor:'peso'},
-  {nome:'Gordura corporal',un:'%',casas:1,vao:120,barras:true,corte:true,cor:'gordura',nota:'Estimativa da balança. Vale mais a tendência do que um número isolado.'},
   {nome:'Sono',casas:1,barras:true,cor:'sono',mostra:horas,por:' por noite'},
   {nome:'Passos',casas:0,barras:true,cor:'passos',por:' por dia'},
   {nome:'Batimento médio',un:' bpm',casas:0,barras:true,corte:true,cor:'media',nota:'O Zepp marca cerca de 4 batimentos a menos que o Google Fit. Diferença pequena entre épocas pode ser só a troca de fonte.'},
-  {nome:'Batimento em repouso',un:' bpm',casas:0,barras:true,corte:true,cor:'repouso',nota:'Existe nos dias que vieram do Google Fit ou da ligação automática com o relógio.'}
+  {nome:'Batimento em repouso',un:' bpm',casas:0,barras:true,corte:true,cor:'repouso',nota:'Existe nos dias que vieram do Google Fit ou da ligação automática com o relógio.'},
+  {nome:'Peso',un:' kg',casas:1,vao:120,corpo:true,barras:true,corte:true,cor:'peso'},
+  {nome:'Gordura corporal',un:'%',casas:1,vao:120,corpo:true,barras:true,corte:true,cor:'gordura',nota:'Estimativa da balança. Vale mais a tendência do que um número isolado.'}
 ];
 // barras: barra em vez de linha. corte: o eixo não começa em zero (senão todas as barras pareceriam iguais) e a tela avisa.
 function mostraMed(m,v){return m.mostra?m.mostra(v):n(v,m.casas)+(m.un||'')}
@@ -1922,23 +1921,23 @@ function telaDiario(){
   var fim=diario.fim,rel=diario.rel,s=diario.s,hoje=numDia(hojeLocal()),t=el('div',undefined,'numeros tres');
   function dm(x){return txtDia(x,{day:'2-digit',month:'2-digit'})}
   // média dos últimos 7 dias, com as datas que realmente têm registro
-  function sete(nomeS,mostra,rot){
+  function sete(nomeS,mostra,rot,tit){
     var v=recorte(s[nomeS],rel-6,rel),a=v.length&&v[0][0],b=v.length&&v[v.length-1][0];
-    if(!v.length){cada('–',nomeS,'sem registro','');return}
-    cada(mostra(v.reduce(function(q,p){return q+p[1]},0)/v.length),nomeS,v.length>1?rot:'no dia',a===b?dm(a):dm(a)+' a '+dm(b));
+    if(!v.length){cada('–',tit||nomeS,'sem registro','');return}
+    cada(mostra(v.reduce(function(q,p){return q+p[1]},0)/v.length),tit||nomeS,v.length>1?rot:'no dia',a===b?dm(a):dm(a)+' a '+dm(b));
   }
   function cada(v,tit,emb,quando){var d=el('div');d.append(el('span',tit),el('b',v),el('span',emb),el('span',quando));t.append(d)}
-  var pe=s.Peso[s.Peso.length-1];
-  sete('Passos',function(v){return n(v)},'média por dia');sete('Sono',horas,'média por noite');
-  if(pe)cada(n(pe[1],1)+' kg','Peso','última medida',dm(pe[0]));else cada('–','Peso','sem registro','');
+  sete('Sono',horas,'média por noite');sete('Passos',function(v){return n(v)},'média por dia');sete('Batimento médio',function(v){return n(v)+' bpm'},'média por dia','Batimento');
   var pn=el('div');pn.id='painel';c.append(pn);painel();
-  c.append(el('h2','Últimos 7 dias com registro'),t,rp);
+  c.append(el('h2','Últimos 7 dias com registro'),t);
   if(hoje-rel>35)c.append(el('p','Passos e sono pararam há '+(hoje-rel)+' dias. Atualize com um arquivo novo do Zepp.','fora'));
   var f=el('div',undefined,'sub');f.setAttribute('role','group');f.setAttribute('aria-label','Período');
   [[30,'30 dias'],[90,'90 dias'],[365,'1 ano'],[0,'Tudo']].forEach(function(o){
     var b=botao(o[1],function(){dPeriodo=o[0];var y=scrollY;telaDiario();scrollTo(0,y)});b.setAttribute('aria-pressed',dPeriodo===o[0]);f.append(b)});
   c.append(f);
-  MEDIDAS.forEach(function(m){if(s[m.nome].length)cartaoMedida(c,m,s[m.nome],fim)});
+  function cartoes(corpo){MEDIDAS.forEach(function(m){if(!!m.corpo===corpo&&s[m.nome].length)cartaoMedida(c,m,s[m.nome],fim)})}
+  cartoes(false);
+  c.append(el('h2','Peso e medidas'),rp);cartoes(true);
   imp.style.marginTop='8px';c.append(imp,el('p','Passos, sono e batimentos são medidos no pulso: servem para acompanhar a tendência, não para diagnóstico.','suave'));
 }
 // ---------- Painel do dia e da semana ----------
