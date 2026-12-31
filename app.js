@@ -1214,19 +1214,37 @@ function folhaPdf(d,i,id){
     return p.render({canvasContext:k.getContext('2d'),viewport:v}).promise.then(function(){return k.toDataURL('image/jpeg',.88)});
   })}};
 }
-/** De que material foi cada resultado do dia: sangue, urina, urina de 24 horas, fezes ou garganta. */
-function tiposEx(rs){
-  var t={};rs.forEach(function(r){var x=semAcento(r.grupo+' '+r.exame);
-    t[/fezes|coprocultura|sangue oculto/.test(x)?'Fezes':/urina 24|\(24h\)/.test(x)?'Urina de 24 horas':/urina|urocultura/.test(x)?'Urina':/garganta|orofaringe/.test(x)?'Garganta':r.grupo==='Outros'||r.grupo==='Culturas'||!r.grupo?'Outros':'Sangue']=1});
-  return['Sangue','Urina','Urina de 24 horas','Fezes','Garganta','Outros'].filter(function(x){return t[x]}).join(' · ');
+/** De que material foi o resultado: sangue, urina, urina de 24 horas, fezes ou garganta. */
+var TIPOS_EX=['Sangue','Urina','Urina de 24 horas','Fezes','Garganta','Outros'],exAberto={};
+function tipoEx(r){
+  var x=semAcento(r.grupo+' '+r.exame);
+  return/fezes|coprocultura|sangue oculto/.test(x)?'Fezes':/urina 24|\(24h\)/.test(x)?'Urina de 24 horas':/urina|urocultura/.test(x)?'Urina':/garganta|orofaringe/.test(x)?'Garganta':!r.grupo||r.grupo==='Outros'||r.grupo==='Culturas'?'Outros':'Sangue';
+}
+/** Análises de um tipo naquele dia, separadas por grupo. Tocar em uma abre a evolução dela. */
+function analisesEx(c,rs){
+  var gs=[];rs.forEach(function(r){if(gs.indexOf(r.grupo)<0)gs.push(r.grupo)});
+  gs.forEach(function(g){
+    if(gs.length>1)c.append(el('h3',g));
+    rs.forEach(function(r){if(r.grupo!==g)return;
+      var b=botao('',function(){rolagem=scrollY;abrirExame(r.exame)},'analise'),v=el('span',(r.sit==='Acima'?'▲ ':r.sit==='Abaixo'?'▼ ':r.sit==='Alterado'?'! ':'')+valEx(r),foraEx(r)?'fora':'');
+      b.append(el('span',r.exame),v);if(foraEx(r))b.setAttribute('aria-label',r.exame+', '+valEx(r)+', '+r.sit.toLowerCase());c.append(b)});
+  });
 }
 function historicoEx(c,dias){
-  c.append(el('h1','Histórico'));var ano='';
+  c.append(el('h1','Histórico'),el('p','Toque no tipo para ver as análises, ou na data para abrir o exame inteiro.','suave'));var ano='';
   dias.forEach(function(d,i){
     if(d.slice(0,4)!==ano){ano=d.slice(0,4);c.append(el('h2',ano))}
-    var rs=exames.filter(function(r){return r.data===d}),k=contaEx(rs),b=el('button',undefined,'treino exame'),e=el('span'),f=el('span',k.fora?k.fora+' fora':k.dentro?'Nenhum fora':'',k.fora?'fora':'suave');
-    e.append(el('b',dataEx(d)+(i?'':' (último)')),el('span',tiposEx(rs),'tipoEx'),el('span',rs.length+(rs.length===1?' resultado':' resultados'),'suave'));b.append(e,f);
-    b.onclick=function(){exData=d;telaExames();scrollTo(0,0)};c.append(b);
+    var rs=exames.filter(function(r){return r.data===d}),k=contaEx(rs),q=el('div',undefined,'cartao coletaEx'),b=el('button',undefined,'exame'),e=el('span'),f=el('span',k.fora?k.fora+' fora':k.dentro?'Nenhum fora':'',k.fora?'fora':'suave');
+    e.append(el('b',dataEx(d)+(i?'':' (último)')),el('span',rs.length+(rs.length===1?' resultado':' resultados'),'suave'));b.append(e,f);
+    b.onclick=function(){exData=d;telaExames();scrollTo(0,0)};
+    var tp=el('div',undefined,'tiposEx'),l=el('div');
+    function mostra(){
+      l.replaceChildren();[].forEach.call(tp.children,function(x){x.setAttribute('aria-expanded',x.dataset.t===exAberto[d])});
+      if(exAberto[d])analisesEx(l,rs.filter(function(r){return tipoEx(r)===exAberto[d]}));
+    }
+    TIPOS_EX.forEach(function(t){var n=rs.filter(function(r){return tipoEx(r)===t}).length;if(!n)return;
+      var x=botao(t+' ',function(){exAberto[d]=exAberto[d]===t?'':t;mostra()});x.dataset.t=t;x.append(el('span',n,'suave'));tp.append(x)});
+    q.append(b,tp,l);mostra();c.append(q);
   });
 }
 function serieEx(nomeEx){
